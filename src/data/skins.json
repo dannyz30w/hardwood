@@ -1,0 +1,44 @@
+{
+  "bodyTypes": {
+    "guard": {
+      "id": "guard",
+      "label": "Guard",
+      "heightMeters": 1.88,
+      "widthScale": 0.94
+    },
+    "wing": {
+      "id": "wing",
+      "label": "Wing",
+      "heightMeters": 2.01,
+      "widthScale": 1.0
+    },
+    "big": {
+      "id": "big",
+      "label": "Big",
+      "heightMeters": 2.13,
+      "widthScale": 1.12
+    }
+  },
+  "slots": [
+    "hair",
+    "jersey",
+    "shorts",
+    "shoes",
+    "socks",
+    "sleeve",
+    "accessory",
+    "ball",
+    "celebration"
+  ],
+  "defaultLoadout": {
+    "hair": "fade_clean",
+    "jersey": "hardwood_classic",
+    "shorts": "hardwood_classic",
+    "shoes": "volt_lows",
+    "socks": "crew_white",
+    "sleeve": "none",
+    "accessory": "none",
+    "ball": "pro_orange",
+    "celebration": "ice_veins"
+  }
+}

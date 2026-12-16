@@ -1,0 +1,34 @@
+{
+  "difficulties": {
+    "rookie": {
+      "id": "rookie",
+      "label": "Rookie",
+      "reactionDelayMs": 320,
+      "shotSelectionQuality": 0.45,
+      "perfectTimingRate": 0.12,
+      "stealAggression": 0.2,
+      "helpSpeed": 0.45,
+      "defenderGapMeters": 1.6
+    },
+    "pro": {
+      "id": "pro",
+      "label": "Pro",
+      "reactionDelayMs": 170,
+      "shotSelectionQuality": 0.75,
+      "perfectTimingRate": 0.34,
+      "stealAggression": 0.45,
+      "helpSpeed": 0.74,
+      "defenderGapMeters": 1.15
+    },
+    "legend": {
+      "id": "legend",
+      "label": "Legend",
+      "reactionDelayMs": 85,
+      "shotSelectionQuality": 0.94,
+      "perfectTimingRate": 0.62,
+      "stealAggression": 0.68,
+      "helpSpeed": 0.95,
+      "defenderGapMeters": 0.85
+    }
+  }
+}

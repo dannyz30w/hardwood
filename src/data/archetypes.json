@@ -1,0 +1,79 @@
+{
+  "archetypes": {
+    "sharpshooter": {
+      "id": "sharpshooter",
+      "name": "Sharpshooter",
+      "defaultBodyType": "guard",
+      "abilityId": "deep_range_lock",
+      "ratings": {
+        "shoot": 92,
+        "finish": 66,
+        "handle": 78,
+        "pass": 76,
+        "defense": 68,
+        "speed": 78,
+        "rebound": 56
+      }
+    },
+    "slasher": {
+      "id": "slasher",
+      "name": "Slasher",
+      "defaultBodyType": "wing",
+      "abilityId": "poster_surge",
+      "ratings": {
+        "shoot": 70,
+        "finish": 92,
+        "handle": 84,
+        "pass": 70,
+        "defense": 74,
+        "speed": 88,
+        "rebound": 68
+      }
+    },
+    "defender": {
+      "id": "defender",
+      "name": "Lockdown",
+      "defaultBodyType": "wing",
+      "abilityId": "clamp_aura",
+      "ratings": {
+        "shoot": 72,
+        "finish": 74,
+        "handle": 70,
+        "pass": 74,
+        "defense": 94,
+        "speed": 82,
+        "rebound": 78
+      }
+    },
+    "playmaker": {
+      "id": "playmaker",
+      "name": "Playmaker",
+      "defaultBodyType": "guard",
+      "abilityId": "ankle_breaker_pulse",
+      "ratings": {
+        "shoot": 78,
+        "finish": 74,
+        "handle": 93,
+        "pass": 94,
+        "defense": 72,
+        "speed": 86,
+        "rebound": 58
+      }
+    },
+    "big": {
+      "id": "big",
+      "name": "Anchor Big",
+      "defaultBodyType": "big",
+      "abilityId": "rim_fortress",
+      "ratings": {
+        "shoot": 64,
+        "finish": 88,
+        "handle": 58,
+        "pass": 70,
+        "defense": 86,
+        "speed": 64,
+        "rebound": 95
+      }
+    }
+  }
+}

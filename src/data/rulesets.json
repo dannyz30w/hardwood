@@ -1,0 +1,48 @@
+{
+  "defaultRulesetId": "street",
+  "shotClockOptions": [null, 12],
+  "rulesets": {
+    "street": {
+      "id": "street",
+      "name": "Street",
+      "insidePoints": 1,
+      "outsidePoints": 2,
+      "targetScore": 11,
+      "winBy": 2,
+      "scoreCap": 15,
+      "halves": null,
+      "halfDurationSec": null,
+      "shotClockSec": null,
+      "checkBallAfterMake": true,
+      "clearArcOnChange": true
+    },
+    "classic": {
+      "id": "classic",
+      "name": "Classic",
+      "insidePoints": 2,
+      "outsidePoints": 3,
+      "targetScore": null,
+      "winBy": 0,
+      "scoreCap": null,
+      "halves": 2,
+      "halfDurationSec": 180,
+      "shotClockSec": null,
+      "checkBallAfterMake": true,
+      "clearArcOnChange": true
+    },
+    "sudden_death": {
+      "id": "sudden_death",
+      "name": "Sudden Death",
+      "insidePoints": 1,
+      "outsidePoints": 2,
+      "targetScore": 1,
+      "winBy": 1,
+      "scoreCap": 1,
+      "halves": null,
+      "halfDurationSec": null,
+      "shotClockSec": null,
+      "checkBallAfterMake": false,
+      "clearArcOnChange": true
+    }
+  }
+}

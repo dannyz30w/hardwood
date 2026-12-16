@@ -1,0 +1,127 @@
+{
+  "defaultCourtId": "night_park",
+  "cameraPresets": {
+    "high_arc": {
+      "id": "high_arc",
+      "label": "High Arc",
+      "position": [0, 8.6, 13.8],
+      "target": [0, 1.4, 2.2],
+      "fov": 44
+    },
+    "sideline_broadcast": {
+      "id": "sideline_broadcast",
+      "label": "Sideline",
+      "position": [11.5, 6.2, 5.4],
+      "target": [0, 1.6, 2.0],
+      "fov": 42
+    },
+    "low_cinematic": {
+      "id": "low_cinematic",
+      "label": "Cinematic",
+      "position": [-4.6, 2.2, 8.4],
+      "target": [0, 2.2, 0.2],
+      "fov": 48
+    }
+  },
+  "courts": [
+    {
+      "id": "night_park",
+      "name": "Night Park",
+      "geometry": {
+        "width": 15.2,
+        "length": 14.3,
+        "baselineZ": -1.6,
+        "rimHeight": 3.05,
+        "rimRadius": 0.2285,
+        "rimTubeRadius": 0.01,
+        "rimOffsetFromBackboard": 0.15,
+        "backboardWidth": 1.83,
+        "backboardHeight": 1.07,
+        "backboardBottomY": 2.9,
+        "backboardThickness": 0.05,
+        "freeThrowDistanceFromBoard": 4.57,
+        "paintWidth": 4.88,
+        "threePointRadius": 6.75,
+        "threePointCornerX": 6.6
+      },
+      "palette": {
+        "skyTop": "#0b1224",
+        "skyBottom": "#1b2845",
+        "woodBase": "#c98b4b",
+        "woodAccent": "#9b5e28",
+        "paintFill": "#1d3557",
+        "lineColor": "#f4f6f8",
+        "apronColor": "#141b29",
+        "rimColor": "#ff5a1f",
+        "keyLightColor": "#ffe4c4",
+        "rimLightColor": "#6fb1ff"
+      }
+    },
+    {
+      "id": "rooftop_sunset",
+      "name": "Rooftop Sunset",
+      "geometry": {
+        "width": 15.2,
+        "length": 14.3,
+        "baselineZ": -1.6,
+        "rimHeight": 3.05,
+        "rimRadius": 0.2285,
+        "rimTubeRadius": 0.01,
+        "rimOffsetFromBackboard": 0.15,
+        "backboardWidth": 1.83,
+        "backboardHeight": 1.07,
+        "backboardBottomY": 2.9,
+        "backboardThickness": 0.05,
+        "freeThrowDistanceFromBoard": 4.57,
+        "paintWidth": 4.88,
+        "threePointRadius": 6.75,
+        "threePointCornerX": 6.6
+      },
+      "palette": {
+        "skyTop": "#2c1d3d",
+        "skyBottom": "#e07a5f",
+        "woodBase": "#d29659",
+        "woodAccent": "#a96732",
+        "paintFill": "#3d2c5e",
+        "lineColor": "#fff8ee",
+        "apronColor": "#231b2e",
+        "rimColor": "#ff6b2b",
+        "keyLightColor": "#ffb980",
+        "rimLightColor": "#7cc6fe"
+      }
+    },
+    {
+      "id": "indoor_gym",
+      "name": "Indoor Gym",
+      "geometry": {
+        "width": 15.2,
+        "length": 14.3,
+        "baselineZ": -1.6,
+        "rimHeight": 3.05,
+        "rimRadius": 0.2285,
+        "rimTubeRadius": 0.01,
+        "rimOffsetFromBackboard": 0.15,
+        "backboardWidth": 1.83,
+        "backboardHeight": 1.07,
+        "backboardBottomY": 2.9,
+        "backboardThickness": 0.05,
+        "freeThrowDistanceFromBoard": 4.57,
+        "paintWidth": 4.88,
+        "threePointRadius": 6.75,
+        "threePointCornerX": 6.6
+      },
+      "palette": {
+        "skyTop": "#101620",
+        "skyBottom": "#1e2736",
+        "woodBase": "#d89c5a",
+        "woodAccent": "#b47338",
+        "paintFill": "#8b1e24",
+        "lineColor": "#f8f9fa",
+        "apronColor": "#1b2028",
+        "rimColor": "#f24c1a",
+        "keyLightColor": "#fff2dd",
+        "rimLightColor": "#9cc4ff"
+      }
+    }
+  ]
+}

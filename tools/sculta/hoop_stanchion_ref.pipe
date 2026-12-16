@@ -1,0 +1,20 @@
+# HARDWOOD M0 Calibration Hoop Stanchion & Rim Housing (Sculta-Pipe, Z-up, meters)
+units("m")
+
+# Stanchion base plate and vertical mast behind baseline
+base = box(0.75, 0.75, 0.08) | align_z0(0) | mat("steel_dark", color=(0.11, 0.13, 0.17), metallic=0.8, roughness=0.4)
+mast = box(0.22, 0.22, 3.50) | align_z0(0.08) | mat("steel_dark", color=(0.11, 0.13, 0.17), metallic=0.8, roughness=0.4)
+pad = box(0.32, 0.32, 2.00) | align_z0(0.08) | mat("pad_blue", color=(0.11, 0.21, 0.34), metallic=0.05, roughness=0.7)
+
+# Boom arm extending forward (+Y in Sculta Z-up)
+arm = box(0.18, 1.32, 0.18) | move(0, 0.56, 3.45) | mat("steel_dark", color=(0.11, 0.13, 0.17), metallic=0.8, roughness=0.4)
+
+# Backboard frame and glass plate (1.83 x 1.07)
+board = box(1.83, 0.05, 1.07) | move(0, 1.22, 3.435) | mat("glass_panel", color=(0.82, 0.90, 0.98, 0.55), metallic=0.05, roughness=0.08, alpha=0.55, transmission=0.6)
+
+# Powder-coated rim torus (r = 0.2285 m at z = 3.05 m)
+rim = torus(0.2285, 0.010, segs=32, rings=12) | move(0, 1.62, 3.05) | mat("rim_orange", color=(1.0, 0.35, 0.12), metallic=0.6, roughness=0.28)
+neck = box(0.11, 0.15, 0.06) | move(0, 1.32, 3.05) | mat("rim_orange", color=(1.0, 0.35, 0.12), metallic=0.6, roughness=0.28)
+
+prop_hoop_stanchion = base | add(mast) | add(pad) | add(arm) | add(board) | add(neck) | add(rim)
+prop_hoop_stanchion

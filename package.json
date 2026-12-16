@@ -1,0 +1,31 @@
+{
+  "name": "hardwood",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "HARDWOOD — Stylized 3D browser basketball game",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "test:unit": "vitest run tests/unit",
+    "test:soak": "tsx tests/soak/soak.ts",
+    "test:e2e": "playwright test",
+    "validate:assets": "node tools/validate-assets.mjs",
+    "test": "npm run typecheck && npm run test:unit && npm run test:soak && npm run build && npm run test:e2e && npm run validate:assets"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.19.3",
+    "lil-gui": "^0.21.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.0",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0"
+  }
+}

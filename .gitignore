@@ -1,0 +1,10 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+.vite/
+tools/sculta/out/
+tools/blender/out/
+*.log
+.DS_Store
+Thumbs.db
