@@ -19,6 +19,7 @@ function makeConfig(seed = 101): MatchConfig {
     mode: '1v1',
     courtId: 'night_park',
     rulesetId: 'street',
+    demoMode: true,
     courtGeometry: geom,
     slots: [
       { slotId: 0, team: 0, control: 'human_kb1', bodyType: 'guard', archetype: 'playmaker' },

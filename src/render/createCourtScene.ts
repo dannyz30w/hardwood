@@ -18,6 +18,7 @@ import { createCourtTextures, type CourtPalette } from './createCourtTextures';
 export interface CourtSceneObjects {
   root: Group;
   ballMesh: Mesh;
+  rimGroup: Group;
   courtMaterial: MeshStandardMaterial;
   keyLight: DirectionalLight;
   hemiLight: HemisphereLight;
@@ -153,7 +154,10 @@ export function createCourtScene(
   neckMesh.position.set(0, geom.rimHeight, boardFrontZ + neckLen * 0.5);
   hoopGroup.add(neckMesh);
 
-  // Regulation rim torus centered at (0, 3.05, 0).
+  // Regulation rim torus + net wrapped in rimGroup so rimShake tilts it cleanly.
+  const rimGroup = new Group();
+  rimGroup.position.set(0, geom.rimHeight, 0);
+
   const rimGeo = new TorusGeometry(geom.rimRadius, geom.rimTubeRadius, 14, 36);
   rimGeo.rotateX(Math.PI / 2);
   const rimMat = new MeshStandardMaterial({
@@ -162,9 +166,8 @@ export function createCourtScene(
     metalness: 0.6,
   });
   const rimMesh = new Mesh(rimGeo, rimMat);
-  rimMesh.position.set(0, geom.rimHeight, 0);
   rimMesh.castShadow = true;
-  hoopGroup.add(rimMesh);
+  rimGroup.add(rimMesh);
 
   // Subtle net mesh placeholder (M5 upgrades to dynamic verlet net).
   const netGeo = new CylinderGeometry(geom.rimRadius * 0.94, geom.rimRadius * 0.58, 0.42, 16, 1, true);
@@ -176,8 +179,9 @@ export function createCourtScene(
     opacity: 0.72,
   });
   const netMesh = new Mesh(netGeo, netMat);
-  netMesh.position.set(0, geom.rimHeight - 0.22, 0);
-  hoopGroup.add(netMesh);
+  netMesh.position.set(0, -0.22, 0);
+  rimGroup.add(netMesh);
+  hoopGroup.add(rimGroup);
 
   root.add(hoopGroup);
 
@@ -268,6 +272,7 @@ export function createCourtScene(
   return {
     root,
     ballMesh,
+    rimGroup,
     courtMaterial,
     keyLight,
     hemiLight,

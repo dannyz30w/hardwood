@@ -1,0 +1,168 @@
+import {
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  RingGeometry,
+  SphereGeometry,
+} from 'three/webgpu';
+import type { CourtGeometryConfig, MatchSnapshot, Vec3 } from '../sim/types';
+
+interface DustParticle {
+  mesh: Mesh;
+  mat: MeshBasicMaterial;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+}
+
+/**
+ * Pooled gameplay VFX: shot flight ribbon trail, court footwork dust puffs,
+ * and Clear-Arc indicator ring.
+ */
+export class CourtVfx {
+  readonly root = new Group();
+  private readonly trailMeshes: Mesh[] = [];
+  private readonly trailMats: MeshBasicMaterial[] = [];
+  private trailCursor = 0;
+
+  private readonly dustPool: DustParticle[] = [];
+  private readonly clearArcRing: Mesh;
+  private readonly clearArcMat: MeshBasicMaterial;
+
+  constructor(geom: CourtGeometryConfig) {
+    // 14 pooled shot-trail spheres.
+    const trailGeo = new SphereGeometry(0.08, 10, 8);
+    for (let i = 0; i < 14; i += 1) {
+      const mat = new MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const mesh = new Mesh(trailGeo, mat);
+      mesh.visible = false;
+      this.root.add(mesh);
+      this.trailMeshes.push(mesh);
+      this.trailMats.push(mat);
+    }
+
+    // 24 pooled dust particles for crossovers / hard cuts.
+    const dustGeo = new SphereGeometry(0.09, 8, 6);
+    for (let i = 0; i < 24; i += 1) {
+      const mat = new MeshBasicMaterial({
+        color: 0xe2e8f0,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const mesh = new Mesh(dustGeo, mat);
+      mesh.visible = false;
+      this.root.add(mesh);
+      this.dustPool.push({ mesh, mat, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.4 });
+    }
+
+    // Clear-arc highlight semicircle at 6.75 m.
+    const arcGeo = new RingGeometry(geom.threePointRadius - 0.06, geom.threePointRadius + 0.06, 64, 1, 0, Math.PI);
+    arcGeo.rotateX(-Math.PI / 2);
+    this.clearArcMat = new MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+    });
+    this.clearArcRing = new Mesh(arcGeo, this.clearArcMat);
+    this.clearArcRing.position.y = 0.015;
+    this.clearArcRing.visible = false;
+    this.root.add(this.clearArcRing);
+  }
+
+  spawnDustBurst(pos: Vec3, count = 4): void {
+    let spawned = 0;
+    for (const p of this.dustPool) {
+      if (p.life > 0) continue;
+      const angle = (spawned / Math.max(1, count)) * Math.PI * 2;
+      p.life = 0.36;
+      p.maxLife = 0.36;
+      p.vx = Math.cos(angle) * 1.1;
+      p.vy = 0.55;
+      p.vz = Math.sin(angle) * 1.1;
+      p.mesh.position.set(pos.x, 0.06, pos.z);
+      p.mesh.scale.setScalar(0.8);
+      p.mesh.visible = true;
+      p.mat.opacity = 0.45;
+      spawned += 1;
+      if (spawned >= count) break;
+    }
+  }
+
+  update(snapshot: MatchSnapshot, ballPos: Vec3, dtSec: number, reducedMotion: boolean): void {
+    // Update Clear-Arc pulse.
+    if (snapshot.mustClearArc) {
+      this.clearArcRing.visible = true;
+      this.clearArcMat.opacity = 0.38 + Math.sin(snapshot.simTimeSec * 7) * 0.2;
+    } else {
+      this.clearArcRing.visible = false;
+    }
+
+    // Spawn dust on dribble_move / crossover_stumble events.
+    if (!reducedMotion) {
+      for (const ev of snapshot.events) {
+        if ((ev.type === 'dribble_move' || ev.type === 'crossover_stumble') && ev.position) {
+          this.spawnDustBurst(ev.position, 5);
+        }
+      }
+    }
+
+    // Update shot trail.
+    for (let i = 0; i < this.trailMeshes.length; i += 1) {
+      const m = this.trailMeshes[i];
+      const mat = this.trailMats[i];
+      if (!m.visible) continue;
+      mat.opacity = Math.max(0, mat.opacity - dtSec * 2.6);
+      m.scale.multiplyScalar(0.95);
+      if (mat.opacity <= 0.02) m.visible = false;
+    }
+
+    if (snapshot.ball.state === 'Shot' && !reducedMotion) {
+      const m = this.trailMeshes[this.trailCursor];
+      const mat = this.trailMats[this.trailCursor];
+      this.trailCursor = (this.trailCursor + 1) % this.trailMeshes.length;
+      m.position.set(ballPos.x, ballPos.y, ballPos.z);
+      m.scale.setScalar(1.0);
+      m.visible = true;
+      const shooter = snapshot.players.find((p) => p.slotId === snapshot.ball.shooterSlotId);
+      mat.color.setHex(shooter?.onFire ? 0xfbbf24 : 0xf97316);
+      mat.opacity = 0.65;
+    }
+
+    // Update dust particles.
+    for (const p of this.dustPool) {
+      if (p.life <= 0) continue;
+      p.life -= dtSec;
+      if (p.life <= 0) {
+        p.mesh.visible = false;
+        continue;
+      }
+      p.mesh.position.x += p.vx * dtSec;
+      p.mesh.position.y += p.vy * dtSec;
+      p.mesh.position.z += p.vz * dtSec;
+      p.mesh.scale.addScalar(dtSec * 2.2);
+      p.mat.opacity = (p.life / p.maxLife) * 0.42;
+    }
+  }
+
+  dispose(): void {
+    this.root.traverse((obj) => {
+      if (obj instanceof Mesh) {
+        obj.geometry.dispose();
+        if (Array.isArray(obj.material)) {
+          for (const m of obj.material) m.dispose();
+        } else {
+          obj.material.dispose();
+        }
+      }
+    });
+  }
+}

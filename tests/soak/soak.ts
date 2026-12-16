@@ -1,107 +1,108 @@
 import courtsData from '../../src/data/courts.json';
 import tuningData from '../../src/data/tuning.json';
 import { SeededRng } from '../../src/core/rng';
+import { CpuBrain } from '../../src/sim/ai';
 import { Simulation } from '../../src/sim/sim';
 import type {
+  ArchetypeId,
   CourtGeometryConfig,
-  GameMode,
-  MatchSlotConfig,
-  PlayerCommand,
+  DifficultyId,
+  MatchConfig,
   TuningConfig,
 } from '../../src/sim/types';
 
 const geom = courtsData.courts[0].geometry as CourtGeometryConfig;
 const tuning = tuningData as TuningConfig;
-
-function buildSlots(mode: GameMode): MatchSlotConfig[] {
-  const perTeam = mode === '1v1' ? 1 : mode === '2v2' ? 2 : 3;
-  const slots: MatchSlotConfig[] = [];
-  for (let i = 0; i < perTeam * 2; i += 1) {
-    slots.push({
-      slotId: i,
-      team: i < perTeam ? 0 : 1,
-      control: 'cpu',
-      bodyType: i % 3 === 0 ? 'guard' : i % 3 === 1 ? 'wing' : 'big',
-      archetype: 'playmaker',
-    });
-  }
-  return slots;
-}
+const ARCHETYPES: ArchetypeId[] = ['sharpshooter', 'slasher', 'defender', 'playmaker', 'big'];
+const DIFFICULTIES: DifficultyId[] = ['rookie', 'pro', 'legend'];
 
 function runSoak(): void {
   const startMs = performance.now();
-  const plan: Array<{ mode: GameMode; count: number }> = [
-    { mode: '1v1', count: 334 },
-    { mode: '2v2', count: 333 },
-    { mode: '3v3', count: 333 },
+  const plan: Array<{ rulesetId: string; count: number; maxTicks: number }> = [
+    { rulesetId: 'street', count: 400, maxTicks: 36_000 },       // Headroom for close 15-14 games
+    { rulesetId: 'classic', count: 300, maxTicks: 60_000 },      // 2x3m + dead-ball pauses + OT headroom
+    { rulesetId: 'sudden_death', count: 300, maxTicks: 8_000 },  // First basket wins
   ];
 
   let totalMatches = 0;
   let totalTicks = 0;
-  const ticksPerMatch = 300; // 5 simulated seconds per M0 match
-  let checksum = 0;
+  let totalPoints = 0;
+  const brain = new CpuBrain();
 
   for (const group of plan) {
     for (let m = 0; m < group.count; m += 1) {
       const seed = totalMatches + 1;
       const rng = new SeededRng(seed * 7919);
-      const slots = buildSlots(group.mode);
-      const sim = new Simulation(
-        {
-          seed,
-          mode: group.mode,
-          courtId: 'night_park',
-          rulesetId: 'street',
-          courtGeometry: geom,
-          slots,
-        },
-        tuning
-      );
+      const diff = DIFFICULTIES[totalMatches % DIFFICULTIES.length];
+      brain.reset();
 
-      for (let t = 0; t < ticksPerMatch; t += 1) {
-        const commands: PlayerCommand[] = slots.map((s) => ({
-          slotId: s.slotId,
-          moveX: rng.range(-1, 1),
-          moveZ: rng.range(-1, 1),
-          sprint: rng.chance(0.4),
-          actionAHeld: false,
-          actionAPressed: false,
-          actionAReleased: false,
-          actionBHeld: false,
-          actionBPressed: false,
-          actionBReleased: false,
-          actionCPressed: false,
-          abilityPressed: false,
-        }));
-        sim.step(commands);
+      const config: MatchConfig = {
+        seed,
+        mode: '1v1',
+        courtId: 'night_park',
+        rulesetId: group.rulesetId,
+        difficulty: diff,
+        courtGeometry: geom,
+        slots: [
+          {
+            slotId: 0,
+            team: 0,
+            control: 'cpu',
+            bodyType: 'guard',
+            archetype: ARCHETYPES[m % ARCHETYPES.length],
+          },
+          {
+            slotId: 1,
+            team: 1,
+            control: 'cpu',
+            bodyType: 'wing',
+            archetype: ARCHETYPES[(m + 2) % ARCHETYPES.length],
+          },
+        ],
+      };
+
+      const sim = new Simulation(config, tuning);
+      let finished = false;
+
+      for (let t = 0; t < group.maxTicks; t += 1) {
+        const snap = sim.getSnapshot();
+        if (snap.phase === 'finished') {
+          finished = true;
+          break;
+        }
+        const cmd0 = brain.decideCommand(0, snap, diff, geom, rng);
+        const cmd1 = brain.decideCommand(1, snap, diff, geom, rng);
+        sim.step([cmd0, cmd1]);
         totalTicks += 1;
       }
 
-      const snap = sim.getSnapshot();
-      const coords = [
-        snap.ball.position.x,
-        snap.ball.position.y,
-        snap.ball.position.z,
-        ...snap.players.flatMap((p) => [p.position.x, p.position.y, p.position.z]),
-      ];
+      const finalSnap = sim.getSnapshot();
+      if (!finished && finalSnap.phase !== 'finished') {
+        throw new Error(
+          `Stuck match: ruleset=${group.rulesetId} match=#${m + 1} score=${finalSnap.scores.join('-')} clock=${finalSnap.clockSec}`
+        );
+      }
+      if (finalSnap.winnerTeam === null) {
+        throw new Error(`Finished match #${totalMatches + 1} had null winnerTeam`);
+      }
 
-      for (const v of coords) {
-        if (!Number.isFinite(v)) {
-          throw new Error(`Non-finite simulation value in ${group.mode} match #${m + 1}`);
+      for (const p of finalSnap.players) {
+        if (!Number.isFinite(p.position.x) || !Number.isFinite(p.position.z)) {
+          throw new Error(`Non-finite player position in match #${totalMatches + 1}`);
         }
       }
-      if (snap.ball.position.y < tuning.ballRadius - 0.05 || snap.ball.position.y > 20) {
-        throw new Error(`Out-of-bounds ball height ${snap.ball.position.y} in ${group.mode} match #${m + 1}`);
+      if (!Number.isFinite(finalSnap.ball.position.x) || !Number.isFinite(finalSnap.ball.position.y)) {
+        throw new Error(`Non-finite ball position in match #${totalMatches + 1}`);
       }
 
-      checksum = (checksum + Math.round((snap.ball.position.x + snap.ball.position.z) * 1000)) | 0;
+      totalPoints += finalSnap.scores[0] + finalSnap.scores[1];
       totalMatches += 1;
     }
   }
 
   const elapsedMs = performance.now() - startMs;
   console.log(
-    `SOAK PASS: matches=${totalMatches} (1v1/2v2/3v3), ticks=${totalTicks}, elapsed=${elapsedMs.toFixed(1)}ms, checksum=${checksum}`
+    `SOAK PASS: matches=${totalMatches} (400 street, 300 classic, 300 sudden_death), ticks=${totalTicks}, totalPoints=${totalPoints}, elapsed=${elapsedMs.toFixed(1)}ms`
   );
 }
 

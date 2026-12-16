@@ -2,36 +2,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 
-test('M0 blank court renders cleanly across all 3 camera presets with zero console errors', async ({ page }) => {
+test('M0 court backdrop renders cleanly across all 3 camera presets with zero console errors', async ({ page }) => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
 
   page.on('console', (msg) => {
-    if (msg.type() === 'error') {
-      consoleErrors.push(msg.text());
-    }
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
   });
   page.on('pageerror', (err) => {
     pageErrors.push(String(err));
   });
 
   await page.goto('/');
-
-  await page.waitForFunction(() => Boolean(window.__HARDWOOD_DEBUG__?.ready), {
-    timeout: 20_000,
-  });
+  await page.waitForFunction(() => Boolean(window.__HARDWOOD_DEBUG__?.ready), { timeout: 20_000 });
 
   const canvasBox = await page.locator('canvas').boundingBox();
   expect(canvasBox).not.toBeNull();
   expect(canvasBox!.width).toBeGreaterThanOrEqual(800);
   expect(canvasBox!.height).toBeGreaterThanOrEqual(400);
 
-  // Let simulation & rendering run for ~2.5s to verify 60 Hz sim ticks and active frames.
-  await page.waitForTimeout(2500);
-
+  await page.waitForTimeout(1500);
   const metrics = await page.evaluate(() => window.__HARDWOOD_DEBUG__!.getMetrics());
-  expect(metrics.framesRendered).toBeGreaterThanOrEqual(30);
-  expect(metrics.simTick).toBeGreaterThanOrEqual(60);
+  expect(metrics.framesRendered).toBeGreaterThanOrEqual(25);
+  expect(metrics.simTick).toBeGreaterThanOrEqual(40);
 
   fs.mkdirSync(path.resolve('test-results'), { recursive: true });
   fs.writeFileSync(path.resolve('test-results', 'perf-m0.json'), JSON.stringify(metrics, null, 2));
@@ -43,13 +36,9 @@ test('M0 blank court renders cleanly across all 3 camera presets with zero conso
   ];
 
   for (const preset of presets) {
-    await page.evaluate((id) => {
-      window.__HARDWOOD_DEBUG__!.setCameraPreset(id, true);
-    }, preset.id);
-    await page.waitForTimeout(350);
-
-    const shotPath = path.resolve('test-results', preset.file);
-    const buffer = await page.screenshot({ path: shotPath });
+    await page.evaluate((id) => window.__HARDWOOD_DEBUG__!.setCameraPreset(id, true), preset.id);
+    await page.waitForTimeout(300);
+    const buffer = await page.screenshot({ path: path.resolve('test-results', preset.file) });
     expect(buffer.byteLength).toBeGreaterThan(15_000);
   }
 

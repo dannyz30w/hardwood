@@ -16,6 +16,9 @@ export type GameMode = '1v1' | '2v2' | '3v3' | 'practice';
 export type ControlType = 'human_kb1' | 'human_kb2' | 'human_pad' | 'cpu';
 export type BodyType = 'guard' | 'wing' | 'big';
 export type ArchetypeId = 'sharpshooter' | 'slasher' | 'defender' | 'playmaker' | 'big';
+export type DifficultyId = 'rookie' | 'pro' | 'legend';
+export type ShotType = 'set_shot' | 'jumper' | 'fadeaway' | 'layup' | 'floater' | 'dunk';
+export type DribbleMoveType = 'none' | 'crossover' | 'step_back' | 'spin';
 
 export type ActionState =
   | 'idle'
@@ -53,6 +56,17 @@ export interface PlayerCommand {
   abilityPressed: boolean;
 }
 
+export interface PlayerStats {
+  points: number;
+  fgm: number;
+  fga: number;
+  threesMade: number;
+  threesAtt: number;
+  steals: number;
+  blocks: number;
+  rebounds: number;
+}
+
 export interface PlayerSnapshot {
   slotId: number;
   team: TeamId;
@@ -65,10 +79,21 @@ export interface PlayerSnapshot {
   actionState: ActionState;
   actionTimer: number;
   hasBall: boolean;
+  dribbleHand: 'left' | 'right';
+  dribblePhase: number;
+  dribbleMoveType: DribbleMoveType;
+  jumpY: number;
+  stamina: number;
   heat: number; // [0, 1]
   onFire: boolean;
   shotMeterProgress: number | null;
+  shotMeterGreenStart: number;
+  shotMeterGreenEnd: number;
   lastTimingGrade: TimingGrade | null;
+  lastMakeChance: number | null;
+  lastContest: number | null;
+  lastShotType: ShotType | null;
+  stats: PlayerStats;
 }
 
 export interface BallSnapshot {
@@ -78,20 +103,38 @@ export interface BallSnapshot {
   rotation: Quat;
   ownerSlotId: number | null;
   targetSlotId: number | null;
+  shotOutcome: ShotOutcome | null;
+  shotType: ShotType | null;
+  shooterSlotId: number | null;
+  shotIsThree: boolean;
 }
 
 export type SimEventType =
   | 'ball_bounce'
   | 'rim_hit'
   | 'backboard_hit'
+  | 'dribble_bounce'
+  | 'dribble_move'
+  | 'crossover_stumble'
+  | 'pump_fake'
   | 'shot_release'
   | 'shot_made'
   | 'shot_missed'
+  | 'swish'
+  | 'dunk_flush'
   | 'pass_thrown'
   | 'steal_attempt'
+  | 'steal_success'
   | 'block_attempt'
+  | 'block_swat'
+  | 'rebound'
+  | 'fire_start'
+  | 'shot_clock_violation'
   | 'possession_changed'
-  | 'check_ball';
+  | 'check_ball'
+  | 'clear_arc_done'
+  | 'half_end'
+  | 'match_end';
 
 export interface SimEvent {
   tick: number;
@@ -101,6 +144,7 @@ export interface SimEvent {
   points?: number;
   position?: Vec3;
   intensity?: number;
+  label?: string;
 }
 
 export interface MatchSnapshot {
@@ -112,9 +156,15 @@ export interface MatchSnapshot {
   rulesetId: string;
   scores: [number, number];
   offenseTeam: TeamId;
+  mustClearArc: boolean;
+  half: number;
   clockSec: number | null;
   shotClockSec: number | null;
+  shotClockEnabled: boolean;
   winnerTeam: TeamId | null;
+  hitStopTicks: number;
+  rimShake: number;
+  bannerText: string | null;
   ball: BallSnapshot;
   players: PlayerSnapshot[];
   events: SimEvent[];
@@ -138,6 +188,50 @@ export interface CourtGeometryConfig {
   threePointCornerX: number;
 }
 
+export interface RulesetConfig {
+  id: string;
+  name: string;
+  insidePoints: number;
+  outsidePoints: number;
+  targetScore: number | null;
+  winBy: number;
+  scoreCap: number | null;
+  halves: number | null;
+  halfDurationSec: number | null;
+  shotClockSec: number | null;
+  checkBallAfterMake: boolean;
+  clearArcOnChange: boolean;
+}
+
+export interface DifficultyConfig {
+  id: DifficultyId;
+  label: string;
+  reactionDelayMs: number;
+  shotSelectionQuality: number;
+  perfectTimingRate: number;
+  stealAggression: number;
+  helpSpeed: number;
+  defenderGapMeters: number;
+}
+
+export interface ArchetypeRatings {
+  shoot: number;
+  finish: number;
+  handle: number;
+  pass: number;
+  defense: number;
+  speed: number;
+  rebound: number;
+}
+
+export interface ArchetypeConfig {
+  id: ArchetypeId;
+  name: string;
+  defaultBodyType: BodyType;
+  abilityId: string;
+  ratings: ArchetypeRatings;
+}
+
 export interface TuningConfig {
   simHz: number;
   gravity: number;
@@ -151,10 +245,49 @@ export interface TuningConfig {
   playerRadius: number;
   playerWalkSpeed: number;
   playerSprintSpeed: number;
+  playerDriveSpeed: number;
+  playerDefenseSlideSpeed: number;
   playerAccel: number;
   playerDecel: number;
+  playerPivotDecel: number;
+  dribbleRateWalk: number;
+  dribbleRateSprint: number;
+  dribbleMoveCooldownSec: number;
+  crossoverDurationSec: number;
+  crossoverSpeed: number;
+  stepBackDurationSec: number;
+  stepBackSpeed: number;
+  spinDurationSec: number;
+  spinSpeed: number;
+  ankleBreakerRange: number;
+  stumbleDurationSec: number;
+  pumpFakeMaxHoldSec: number;
+  pumpFakeDurationSec: number;
+  shotMeterDurationJumper: number;
+  shotMeterDurationClose: number;
+  shotMeterGreenCenter: number;
+  shotMeterMinHalfWidth: number;
+  shotMeterMaxHalfWidth: number;
+  contestMaxRange: number;
+  blockDurationSec: number;
+  blockPeakHeight: number;
+  blockWindowSec: number;
+  blockReachMeters: number;
+  stealDurationSec: number;
+  stealRangeMeters: number;
+  stealBaseChance: number;
   stealRecoverySec: number;
+  slideDurationSec: number;
+  slideSpeed: number;
   shotGreenBaseWidth: number;
+  heatGainMake: number;
+  heatGainSteal: number;
+  heatGainBlock: number;
+  fireDurationSec: number;
+  fireGreenBonus: number;
+  checkBallDurationSec: number;
+  scoredPauseSec: number;
+  rimShakeDecay: number;
   hitStopDunkFrames: number;
   hitStopBlockFrames: number;
   cameraDamping: number;
@@ -171,6 +304,7 @@ export interface MatchSlotConfig {
   control: ControlType;
   bodyType: BodyType;
   archetype: ArchetypeId;
+  difficulty?: DifficultyId;
 }
 
 export interface MatchConfig {
@@ -178,6 +312,10 @@ export interface MatchConfig {
   mode: GameMode;
   courtId: string;
   rulesetId: string;
+  ruleset?: RulesetConfig;
+  shotClockSec?: number | null;
+  difficulty?: DifficultyId;
+  demoMode?: boolean;
   courtGeometry: CourtGeometryConfig;
   slots: MatchSlotConfig[];
 }
@@ -195,7 +333,7 @@ export interface PhysicsBallState {
  * Physics adapter boundary so src/sim never imports Rapier or Three.js directly.
  */
 export interface IBallPhysics {
-  resetBall(position: Vec3, velocity: Vec3): void;
+  resetBall(position: Vec3, velocity: Vec3, angularVelocity?: Vec3): void;
   setRestitution?(restitution: number): void;
   setGravity?(gravityY: number): void;
   step(dtSec: number): void;

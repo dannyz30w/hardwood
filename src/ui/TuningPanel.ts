@@ -21,7 +21,7 @@ export class TuningPanel {
     initialPreset: CameraPresetId,
     callbacks: TuningPanelCallbacks
   ) {
-    this.gui = new GUI({ title: 'HARDWOOD Tuning (M0)' });
+    this.gui = new GUI({ title: 'HARDWOOD Tuning' });
     this.gui.close();
 
     this.state = {

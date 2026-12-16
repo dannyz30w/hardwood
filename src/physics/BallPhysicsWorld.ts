@@ -41,7 +41,7 @@ export class BallPhysicsWorld implements IBallPhysics {
     const floorDesc = RAPIER.ColliderDesc.cuboid(geom.width * 0.8, 0.25, geom.length * 0.8)
       .setTranslation(0, -0.25, geom.baselineZ + geom.length * 0.5)
       .setRestitution(tuning.ballRestitution)
-      .setFriction(0.65);
+      .setFriction(0.72);
     this.floorHandle = this.world.createCollider(floorDesc, floorBody).handle;
 
     // Static tempered-glass backboard.
@@ -55,7 +55,7 @@ export class BallPhysicsWorld implements IBallPhysics {
       geom.backboardThickness * 0.5
     )
       .setTranslation(0, boardCenterY, boardCenterZ)
-      .setRestitution(tuning.backboardRestitution)
+      .setRestitution(0.70)
       .setFriction(0.35);
     this.backboardHandle = this.world.createCollider(boardDesc, boardBody).handle;
 
@@ -68,8 +68,8 @@ export class BallPhysicsWorld implements IBallPhysics {
       const rz = Math.sin(angle) * geom.rimRadius;
       const segDesc = RAPIER.ColliderDesc.ball(geom.rimTubeRadius)
         .setTranslation(rx, geom.rimHeight, rz)
-        .setRestitution(tuning.rimRestitution)
-        .setFriction(0.3);
+        .setRestitution(0.58)
+        .setFriction(0.35);
       const col = this.world.createCollider(segDesc, rimBody);
       this.rimHandles.add(col.handle);
     }
@@ -99,10 +99,13 @@ export class BallPhysicsWorld implements IBallPhysics {
     this.ballCollider.setRestitution(restitution);
   }
 
-  resetBall(position: Vec3, velocity: Vec3): void {
+  resetBall(position: Vec3, velocity: Vec3, angularVelocity: Vec3 = { x: 0, y: 0, z: 0 }): void {
     this.ballBody.setTranslation({ x: position.x, y: position.y, z: position.z }, true);
     this.ballBody.setLinvel({ x: velocity.x, y: velocity.y, z: velocity.z }, true);
-    this.ballBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.ballBody.setAngvel(
+      { x: angularVelocity.x, y: angularVelocity.y, z: angularVelocity.z },
+      true
+    );
     this.ballBody.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
     this.bouncedFloor = false;
     this.hitRim = false;
