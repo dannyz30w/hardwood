@@ -206,4 +206,4 @@ Directory layout:
 - **M5 Visual pass**: Court 1 with baked lighting, post stack, VFX, net, crowd, audio v1. *(Done — Night Park arena GLB, Verlet net, instanced crowd, PMREM stadium reflections, music groove loop)*
 - **M6 Skins and locker**: 3 body types, all cosmetic slots, color-ID masks, unlocks, saves, courts 2 & 3. *(Done — Locker 3D preview, 8 hairs, 12 jerseys, 6 shoes, 6 accessories, 4 balls, `HW1:` save codes, Rooftop Sunset & Indoor Gym GLBs)*
 - **M7 Ladder and polish**: Ladder mode, tutorial prompts, accessibility, quality tiers, audio pass, bug bash. *(Done — 10-tier Ladder with bosses 5 & 10, key rebinding, Auto/High/Med/Low quality tiers, tutorial strip, all Section 12 gates green)*
-- **M8 Optional**: Online play (WebRTC), touch controls, full-court mode, shareable replays.
+- **M8 Optional**: Online play (WebRTC), touch controls, full-court mode, shareable replays. *(Online Matchmaking Done — serverless P2P WebRTC/BroadcastChannel quick queue, private `HW-XXXX` rooms, `?room=` invite links, host-authoritative sync, and disconnect forfeit handling)*

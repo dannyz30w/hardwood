@@ -5,6 +5,7 @@ import rulesetsData from '../data/rulesets.json';
 import skinsData from '../data/skins.json';
 import type { CosmeticCategory, EquippedLoadout, PlayerProfileStore } from '../core/profile';
 import type { CameraPresetId, PlayerKeyBindings, QualityTier, SettingsStore } from '../core/settings';
+import type { MatchedGameInfo, MatchmakingState } from '../net/MatchmakingClient';
 import type {
   ArchetypeId,
   BodyType,
@@ -17,6 +18,7 @@ import type {
 export type ScreenId =
   | 'home'
   | 'setup'
+  | 'online'
   | 'ladder'
   | 'locker'
   | 'playing'
@@ -64,6 +66,11 @@ export interface MatchSetupState {
 export interface MenuCallbacks {
   onStartMatch: (setup: MatchSetupState) => void;
   onStartLadderMatch: (tier: LadderTierConfig) => void;
+  onJoinQueue: (mode: Exclude<GameMode, 'practice'>, courtId: string, archetype: ArchetypeId) => void;
+  onCreateOnlineRoom: (mode: Exclude<GameMode, 'practice'>, courtId: string, archetype: ArchetypeId) => string;
+  onJoinOnlineRoom: (code: string, archetype: ArchetypeId) => void;
+  onCancelOnline: () => void;
+  onRequestOnlineRematch: () => void;
   onResume: () => void;
   onRestart: () => void;
   onReturnHome: () => void;
@@ -107,6 +114,17 @@ export class MenuSystem {
   private lockerNotice = '';
   private lastCoinsEarned = 0;
   private lastLadderUnlocked = false;
+  private onlineState: MatchmakingState = 'idle';
+  private onlineDetail = '';
+  private onlineMatch: MatchedGameInfo | null = null;
+  private onlineNotice = '';
+  private onlineMode: Exclude<GameMode, 'practice'> = '1v1';
+  private onlineCourtId = courtsData.defaultCourtId;
+  private onlineArchetype: ArchetypeId = 'playmaker';
+  private onlineQueueTimerId: number | null = null;
+  private onlineSearchStartedAt = 0;
+  private lastMatchWasOnline = false;
+  private lastOpponentForfeited = false;
   private listeningTarget: { player: 'p1' | 'p2'; key: keyof PlayerKeyBindings } | null = null;
   private activeRebindListener: ((e: KeyboardEvent) => void) | null = null;
   private showMoreOptions = false;
@@ -163,17 +181,47 @@ export class MenuSystem {
     screen: ScreenId,
     resultSnapshot?: MatchSnapshot,
     coinsEarned = 0,
-    ladderUnlocked = false
+    ladderUnlocked = false,
+    wasOnline = false,
+    opponentForfeited = false
   ): void {
     this.clearRebindListener();
+    this.clearOnlineTimer();
     this.listeningTarget = null;
     this.screen = screen;
     if (resultSnapshot) {
       this.lastResultSnapshot = resultSnapshot;
       this.lastCoinsEarned = coinsEarned;
       this.lastLadderUnlocked = ladderUnlocked;
+      this.lastMatchWasOnline = wasOnline;
+      this.lastOpponentForfeited = opponentForfeited;
     }
     this.render();
+  }
+
+  setOnlineStatus(
+    state: MatchmakingState,
+    detail = '',
+    match: MatchedGameInfo | null = null
+  ): void {
+    this.onlineState = state;
+    this.onlineDetail = detail;
+    this.onlineMatch = match;
+    if (state === 'searching' && this.onlineSearchStartedAt === 0) {
+      this.onlineSearchStartedAt = Date.now();
+    } else if (state !== 'searching') {
+      this.onlineSearchStartedAt = 0;
+    }
+    if (this.screen === 'online') {
+      this.render();
+    }
+  }
+
+  private clearOnlineTimer(): void {
+    if (this.onlineQueueTimerId !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.onlineQueueTimerId);
+      this.onlineQueueTimerId = null;
+    }
   }
 
   private clearRebindListener(): void {
@@ -200,6 +248,8 @@ export class MenuSystem {
       this.renderHome();
     } else if (this.screen === 'setup') {
       this.renderSetup();
+    } else if (this.screen === 'online') {
+      this.renderOnline();
     } else if (this.screen === 'ladder') {
       this.renderLadder();
     } else if (this.screen === 'locker') {
@@ -229,6 +279,10 @@ export class MenuSystem {
               <span>PLAY</span>
               <span class="hint">Enter</span>
             </button>
+            <button type="button" class="menu-btn online-btn" data-action="online" data-testid="btn-home-online">
+              <span><span class="online-dot"></span>ONLINE MATCH</span>
+              <span class="hint">vs Real Players</span>
+            </button>
             <button type="button" class="menu-btn" data-action="locker" data-testid="btn-home-locker">
               <span>CUSTOMIZE</span>
               <span class="hint">${this.profile.get().coins} HW</span>
@@ -254,6 +308,11 @@ export class MenuSystem {
     this.root.querySelector('[data-action="play"]')?.addEventListener('click', () => {
       this.callbacks.onUiClick();
       this.setScreen('setup');
+    });
+    this.root.querySelector('[data-action="online"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.onlineNotice = '';
+      this.setScreen('online');
     });
     this.root.querySelector('[data-action="locker"]')?.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -366,7 +425,10 @@ export class MenuSystem {
             <div class="modal-kicker">MATCHUP</div>
             <h2>${modeTitle}</h2>
           </div>
-          <button type="button" class="icon-close" data-action="back">Back</button>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="chip" data-action="go-online" data-testid="btn-setup-online">Online vs Real Player</button>
+            <button type="button" class="icon-close" data-action="back">Back</button>
+          </div>
         </div>
 
         <div class="mode-tabs">
@@ -446,6 +508,12 @@ export class MenuSystem {
     this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
       this.callbacks.onUiClick();
       this.setScreen('home');
+    });
+    this.root.querySelector('[data-action="go-online"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      if (this.setup.mode !== 'practice') this.onlineMode = this.setup.mode;
+      this.onlineCourtId = this.setup.courtId;
+      this.setScreen('online');
     });
 
     this.root.querySelector('[data-action="toggle-more"]')?.addEventListener('click', () => {
@@ -598,8 +666,9 @@ export class MenuSystem {
 
     this.root.innerHTML = `
       <div class="glass-modal results-modal" data-testid="screen-results">
-        <div class="modal-kicker">FINAL</div>
+        <div class="modal-kicker">${this.lastMatchWasOnline ? 'ONLINE FINAL' : 'FINAL'}</div>
         <h2>${winner === 0 ? 'HOME VICTORY' : 'AWAY VICTORY'} — ${s0} : ${s1}</h2>
+        ${this.lastOpponentForfeited ? `<div class="coin-earned-pill">OPPONENT DISCONNECTED — FORFEIT WIN</div>` : ''}
         ${this.lastCoinsEarned > 0 ? `<div class="coin-earned-pill">+${this.lastCoinsEarned} HW COINS EARNED</div>` : ''}
         ${this.lastLadderUnlocked ? `<div class="coin-earned-pill">NEW LADDER TIER UNLOCKED!</div>` : ''}
         <table class="box-score">
@@ -610,7 +679,7 @@ export class MenuSystem {
         </table>
         <div class="results-actions">
           <button type="button" class="menu-btn primary" data-action="rematch" data-testid="btn-rematch" autofocus><span>Rematch</span></button>
-          <button type="button" class="menu-btn" data-action="setup"><span>Setup</span></button>
+          <button type="button" class="menu-btn" data-action="setup"><span>${this.lastMatchWasOnline ? 'Find New Match' : 'Setup'}</span></button>
           <button type="button" class="menu-btn" data-action="home"><span>Home</span></button>
         </div>
       </div>
@@ -618,11 +687,20 @@ export class MenuSystem {
 
     this.root.querySelector('[data-action="rematch"]')?.addEventListener('click', () => {
       this.callbacks.onUiClick();
-      this.callbacks.onRestart();
+      if (this.lastMatchWasOnline) {
+        this.callbacks.onRequestOnlineRematch();
+      } else {
+        this.callbacks.onRestart();
+      }
     });
     this.root.querySelector('[data-action="setup"]')?.addEventListener('click', () => {
       this.callbacks.onUiClick();
-      this.setScreen('setup');
+      if (this.lastMatchWasOnline) {
+        this.callbacks.onCancelOnline();
+        this.setScreen('online');
+      } else {
+        this.setScreen('setup');
+      }
     });
     this.root.querySelector('[data-action="home"]')?.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -829,6 +907,203 @@ export class MenuSystem {
     }
   }
 
+  private renderOnline(): void {
+    this.clearOnlineTimer();
+    const prof = this.profile.get();
+    const searching = this.onlineState === 'searching';
+    const hosting = this.onlineState === 'hosting_room';
+    const joining = this.onlineState === 'joining_room';
+    const matched = this.onlineState === 'matched' && this.onlineMatch !== null;
+    const elapsedSec =
+      searching && this.onlineSearchStartedAt > 0
+        ? Math.floor((Date.now() - this.onlineSearchStartedAt) / 1000)
+        : 0;
+
+    if (searching && typeof window !== 'undefined') {
+      this.onlineQueueTimerId = window.setInterval(() => {
+        const el = this.root.querySelector('[data-testid="queue-elapsed"]');
+        if (el && this.onlineSearchStartedAt > 0) {
+          const s = Math.floor((Date.now() - this.onlineSearchStartedAt) / 1000);
+          el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        }
+      }, 500);
+    }
+
+    this.root.innerHTML = `
+      <div class="glass-modal online-modal" data-testid="screen-online">
+        <div class="modal-header">
+          <div>
+            <div class="modal-kicker">PEER-TO-PEER LIVE MULTIPLAYER</div>
+            <h2>ONLINE MATCHMAKING</h2>
+          </div>
+          <button type="button" class="icon-close" data-action="back" data-testid="btn-online-back">Back</button>
+        </div>
+
+        <div class="online-handle-bar">
+          <label>Your Handle
+            <input type="text" maxlength="14" value="${prof.displayName}" data-field="displayName" data-testid="input-player-name" />
+          </label>
+          <label>Archetype
+            <select data-field="onlineArchetype">
+              ${ARCHETYPES.map((a) => `<option value="${a.id}" ${this.onlineArchetype === a.id ? 'selected' : ''}>${a.name}</option>`).join('')}
+            </select>
+          </label>
+          <label>Preferred Court
+            <select data-field="onlineCourt">
+              ${COURTS.map((c) => `<option value="${c.id}" ${this.onlineCourtId === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+
+        <div class="mode-tabs" style="margin-bottom:14px;">
+          <button type="button" class="chip ${this.onlineMode === '1v1' ? 'is-active' : ''}" data-online-mode="1v1" data-testid="online-mode-1v1">1v1 Online</button>
+          <button type="button" class="chip ${this.onlineMode === '2v2' ? 'is-active' : ''}" data-online-mode="2v2" data-testid="online-mode-2v2">2v2 + CPU</button>
+          <button type="button" class="chip ${this.onlineMode === '3v3' ? 'is-active' : ''}" data-online-mode="3v3" data-testid="online-mode-3v3">3v3 + CPU</button>
+          <span class="chip" style="cursor:default;opacity:0.7;">WebRTC P2P</span>
+        </div>
+
+        ${
+          matched && this.onlineMatch
+            ? `
+          <div class="queue-box" data-testid="match-found-card">
+            <div class="modal-kicker">OPPONENT FOUND • LAUNCHING COURT</div>
+            <h3>${this.onlineMatch.localPeer.displayName} VS ${this.onlineMatch.remotePeer.displayName}</h3>
+            <div class="locker-item-meta">Role: ${this.onlineMatch.role.toUpperCase()} • ${this.onlineMatch.mode.toUpperCase()} • ${this.onlineMatch.courtId.replace(/_/g, ' ').toUpperCase()}</div>
+          </div>
+        `
+            : `
+          <div class="online-cards-grid">
+            <div class="online-card">
+              <div class="modal-kicker">PUBLIC QUEUE</div>
+              <h3>Quick Matchmaking</h3>
+              <p class="locker-item-meta" style="margin:0;">Pairs automatically with any real player searching in ${this.onlineMode.toUpperCase()} worldwide or across local tabs.</p>
+              ${
+                searching
+                  ? `
+                <div class="queue-box" data-testid="queue-status">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span><span class="online-dot"></span>Searching for real opponent...</span>
+                    <strong data-testid="queue-elapsed">0:${String(elapsedSec % 60).padStart(2, '0')}</strong>
+                  </div>
+                  <div class="locker-item-meta">${this.onlineDetail || 'Listening on WebRTC matchmaking relay & local bus'}</div>
+                  <button type="button" class="menu-btn danger" data-action="cancel-online" data-testid="btn-cancel-search"><span>Cancel Search</span></button>
+                </div>
+              `
+                  : `
+                <button type="button" class="menu-btn primary" data-action="find-match" data-testid="btn-find-match">
+                  <span>FIND REAL OPPONENT</span>
+                  <span class="hint">${this.onlineMode.toUpperCase()}</span>
+                </button>
+              `
+              }
+            </div>
+
+            <div class="online-card">
+              <div class="modal-kicker">PLAY WITH A FRIEND</div>
+              <h3>Private Room</h3>
+              ${
+                hosting
+                  ? `
+                <div class="room-code-box" data-testid="room-code-display">${this.onlineDetail}</div>
+                <div class="locker-item-meta">Share this code or invite link. Match starts automatically when your friend joins.</div>
+                <div style="display:flex;gap:8px;">
+                  <button type="button" class="icon-close" data-action="copy-invite" data-testid="btn-copy-invite">Copy Invite Link</button>
+                  <button type="button" class="icon-close" data-action="cancel-online">Close Room</button>
+                </div>
+              `
+                  : `
+                <button type="button" class="menu-btn" data-action="create-room" data-testid="btn-create-room">
+                  <span>Create Private Room</span>
+                  <span class="hint">Get Code</span>
+                </button>
+                <div class="room-join-row">
+                  <input type="text" maxlength="8" placeholder="HW-XXXX" data-field="joinCode" data-testid="input-room-code" value="${joining ? this.onlineDetail : ''}" />
+                  <button type="button" class="icon-close" data-action="join-room" data-testid="btn-join-room">${joining ? 'Joining...' : 'Join'}</button>
+                </div>
+              `
+              }
+            </div>
+          </div>
+        `
+        }
+
+        ${this.onlineNotice ? `<p class="locker-item-meta" style="margin-top:10px;color:var(--brass);">${this.onlineNotice}</p>` : ''}
+      </div>
+    `;
+
+    this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onCancelOnline();
+      this.clearOnlineTimer();
+      this.setScreen('home');
+    });
+
+    this.root.querySelector<HTMLInputElement>('[data-field="displayName"]')?.addEventListener('change', (e) => {
+      this.profile.setDisplayName((e.target as HTMLInputElement).value);
+    });
+    this.root.querySelector<HTMLSelectElement>('[data-field="onlineArchetype"]')?.addEventListener('change', (e) => {
+      this.onlineArchetype = (e.target as HTMLSelectElement).value as ArchetypeId;
+    });
+    this.root.querySelector<HTMLSelectElement>('[data-field="onlineCourt"]')?.addEventListener('change', (e) => {
+      this.onlineCourtId = (e.target as HTMLSelectElement).value;
+    });
+
+    for (const tab of this.root.querySelectorAll<HTMLButtonElement>('[data-online-mode]')) {
+      tab.addEventListener('click', () => {
+        this.callbacks.onUiClick();
+        this.onlineMode = tab.dataset.onlineMode as Exclude<GameMode, 'practice'>;
+        if (this.onlineState === 'searching') {
+          this.callbacks.onCancelOnline();
+        }
+        this.render();
+      });
+    }
+
+    this.root.querySelector('[data-action="find-match"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      const handleInput = this.root.querySelector<HTMLInputElement>('[data-field="displayName"]')?.value;
+      if (handleInput) this.profile.setDisplayName(handleInput);
+      this.onlineNotice = '';
+      this.callbacks.onJoinQueue(this.onlineMode, this.onlineCourtId, this.onlineArchetype);
+    });
+
+    this.root.querySelector('[data-action="cancel-online"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onCancelOnline();
+      this.render();
+    });
+
+    this.root.querySelector('[data-action="create-room"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      const handleInput = this.root.querySelector<HTMLInputElement>('[data-field="displayName"]')?.value;
+      if (handleInput) this.profile.setDisplayName(handleInput);
+      this.onlineNotice = '';
+      this.callbacks.onCreateOnlineRoom(this.onlineMode, this.onlineCourtId, this.onlineArchetype);
+    });
+
+    this.root.querySelector('[data-action="copy-invite"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(this.onlineDetail)}`;
+      if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(url);
+      this.onlineNotice = `Copied invite link: ?room=${this.onlineDetail}`;
+      this.render();
+    });
+
+    this.root.querySelector('[data-action="join-room"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      const handleInput = this.root.querySelector<HTMLInputElement>('[data-field="displayName"]')?.value;
+      if (handleInput) this.profile.setDisplayName(handleInput);
+      const code = this.root.querySelector<HTMLInputElement>('[data-field="joinCode"]')?.value ?? '';
+      if (code.trim().length < 4) {
+        this.onlineNotice = 'Enter a valid room code (e.g. HW-4K9P).';
+        this.render();
+        return;
+      }
+      this.onlineNotice = '';
+      this.callbacks.onJoinOnlineRoom(code, this.onlineArchetype);
+    });
+  }
+
   private renderLadder(): void {
     const prof = this.profile.get();
     const cards = LADDER_TIERS.map((t) => {
@@ -870,6 +1145,12 @@ export class MenuSystem {
     this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
       this.callbacks.onUiClick();
       this.setScreen('home');
+    });
+    this.root.querySelector('[data-action="go-online"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      if (this.setup.mode !== 'practice') this.onlineMode = this.setup.mode;
+      this.onlineCourtId = this.setup.courtId;
+      this.setScreen('online');
     });
 
     for (const btn of this.root.querySelectorAll<HTMLButtonElement>('[data-challenge-tier]')) {

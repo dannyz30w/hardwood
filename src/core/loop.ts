@@ -23,6 +23,8 @@ export class FixedStepLoop {
   private accumulatorSec = 0;
   private running = false;
   private rafId: number | null = null;
+  private bgTimerId: ReturnType<typeof setInterval> | null = null;
+  private backgroundStepEnabled = false;
   private lastTimestampMs: number | null = null;
   private timeScale = 1.0;
 
@@ -43,12 +45,16 @@ export class FixedStepLoop {
     return this.timeScale;
   }
 
+  setBackgroundStepEnabled(enabled: boolean): void {
+    this.backgroundStepEnabled = enabled;
+  }
+
   start(): void {
     if (this.running) return;
     this.running = true;
     this.lastTimestampMs = null;
 
-    const tick = (nowMs: number) => {
+    const stepNow = (nowMs: number) => {
       if (!this.running) return;
       if (this.lastTimestampMs === null) {
         this.lastTimestampMs = nowMs;
@@ -57,10 +63,24 @@ export class FixedStepLoop {
       this.lastTimestampMs = nowMs;
       this.recordFrameTime(rawDeltaMs);
       this.advance(rawDeltaMs / 1000, rawDeltaMs);
+    };
+
+    const tick = (nowMs: number) => {
+      if (!this.running) return;
+      stepNow(nowMs);
       this.rafId = globalThis.requestAnimationFrame(tick);
     };
 
     this.rafId = globalThis.requestAnimationFrame(tick);
+
+    if (typeof globalThis.setInterval === 'function') {
+      this.bgTimerId = globalThis.setInterval(() => {
+        if (!this.running || !this.backgroundStepEnabled) return;
+        if (typeof document !== 'undefined' && document.hidden && typeof performance !== 'undefined') {
+          stepNow(performance.now());
+        }
+      }, 33);
+    }
   }
 
   stop(): void {
@@ -68,7 +88,11 @@ export class FixedStepLoop {
     if (this.rafId !== null && typeof globalThis.cancelAnimationFrame === 'function') {
       globalThis.cancelAnimationFrame(this.rafId);
     }
+    if (this.bgTimerId !== null && typeof globalThis.clearInterval === 'function') {
+      globalThis.clearInterval(this.bgTimerId);
+    }
     this.rafId = null;
+    this.bgTimerId = null;
     this.lastTimestampMs = null;
   }
 

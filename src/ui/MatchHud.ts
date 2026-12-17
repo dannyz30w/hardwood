@@ -37,6 +37,9 @@ export class MatchHud {
   private readonly labContestEl: HTMLElement;
   private readonly tutorialEl: HTMLDivElement;
   private readonly tutorialTextEl: HTMLSpanElement;
+  private readonly onlinePillEl: HTMLDivElement;
+  private readonly team0NameEl: HTMLSpanElement;
+  private readonly team1NameEl: HTMLSpanElement;
   private readonly cameraButtons = new Map<CameraPresetId, HTMLButtonElement>();
 
   private toastTimer = 0;
@@ -51,12 +54,14 @@ export class MatchHud {
 
     this.root.innerHTML = `
       <div class="hud-top-bar">
-        <div class="hud-spacer"></div>
+        <div class="hud-spacer">
+          <div class="online-hud-pill is-hidden" data-testid="online-hud-pill">LIVE ONLINE</div>
+        </div>
 
         <div class="scoreboard-wrap">
           <div class="scoreboard-pill" data-testid="scoreboard">
             <div class="team-chip team-0">
-              <span class="team-name">HOME</span>
+              <span class="team-name" data-testid="team-0-name">HOME</span>
               <span class="team-score" data-testid="score-0">0</span>
             </div>
             <div class="score-center">
@@ -65,7 +70,7 @@ export class MatchHud {
             </div>
             <div class="team-chip team-1">
               <span class="team-score" data-testid="score-1">0</span>
-              <span class="team-name">AWAY</span>
+              <span class="team-name" data-testid="team-1-name">AWAY</span>
             </div>
           </div>
 
@@ -119,6 +124,9 @@ export class MatchHud {
     this.labContestEl = this.root.querySelector('[data-testid="lab-contest"]')!;
     this.tutorialEl = this.root.querySelector('[data-testid="tutorial-prompt"]')!;
     this.tutorialTextEl = this.root.querySelector('.tutorial-msg')!;
+    this.onlinePillEl = this.root.querySelector('[data-testid="online-hud-pill"]')!;
+    this.team0NameEl = this.root.querySelector('[data-testid="team-0-name"]')!;
+    this.team1NameEl = this.root.querySelector('[data-testid="team-1-name"]')!;
     this.root.querySelector('[data-action="dismiss-tutorial"]')?.addEventListener('click', () => {
       this.tutorialDismissed = true;
       this.tutorialEl.classList.add('is-hidden');
@@ -136,6 +144,19 @@ export class MatchHud {
 
   setVisible(visible: boolean): void {
     this.root.classList.toggle('is-hidden', !visible);
+  }
+
+  setOnlineStatus(active: boolean, opponentName = '', pingMs = 0, homeName = 'HOME', awayName = 'AWAY'): void {
+    this.onlinePillEl.classList.toggle('is-hidden', !active);
+    if (active) {
+      const pingText = pingMs > 0 ? ` • ${pingMs}ms` : '';
+      this.onlinePillEl.textContent = `ONLINE${pingText} • VS ${opponentName}`;
+      this.team0NameEl.textContent = homeName.slice(0, 10);
+      this.team1NameEl.textContent = awayName.slice(0, 10);
+    } else {
+      this.team0NameEl.textContent = 'HOME';
+      this.team1NameEl.textContent = 'AWAY';
+    }
   }
 
   setActiveCamera(preset: CameraPresetId): void {

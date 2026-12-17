@@ -377,6 +377,143 @@ body,
   padding: 0 2px;
 }
 
+/* --- Online Matchmaking & HUD --- */
+.menu-btn.online-btn {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 42, 34, 0.65);
+}
+
+.menu-btn.online-btn:hover {
+  border-color: #34d399;
+}
+
+.online-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34d399;
+  margin-right: 8px;
+  box-shadow: 0 0 8px #34d399;
+  animation: hwPulse 1.5s infinite ease-in-out;
+}
+
+@keyframes hwPulse {
+  0%, 100% { opacity: 0.45; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+.online-modal {
+  width: min(820px, 100%);
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.online-handle-bar {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.online-handle-bar label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.online-handle-bar input,
+.online-handle-bar select,
+.room-join-row input {
+  padding: 9px 10px;
+  border-radius: 3px;
+  border: 1px solid var(--hairline);
+  background: #101216;
+  color: var(--chalk);
+  font-size: 13px;
+  font-family: var(--font-ui);
+}
+
+.online-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.online-card {
+  padding: 16px;
+  border-radius: 3px;
+  background: var(--panel-elev);
+  border: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.online-card h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.queue-box {
+  padding: 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  background: rgba(16, 42, 34, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.room-code-box {
+  padding: 12px;
+  border-radius: 3px;
+  border: 1px dashed var(--brass);
+  background: rgba(212, 162, 76, 0.1);
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-align: center;
+  color: var(--brass);
+}
+
+.room-join-row {
+  display: flex;
+  gap: 8px;
+}
+
+.room-join-row input {
+  flex: 1;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.online-hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 3px;
+  background: rgba(16, 42, 34, 0.85);
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  color: #6ee7b7;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 .small-modal {
   width: min(440px, 100%);
 }

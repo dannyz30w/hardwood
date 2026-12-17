@@ -18,7 +18,8 @@
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.19.3",
     "lil-gui": "^0.21.0",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "trystero": "^0.27.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.59.0",

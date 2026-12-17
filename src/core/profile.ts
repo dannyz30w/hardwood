@@ -12,6 +12,7 @@ export interface EquippedLoadout {
 }
 
 export interface PlayerProfile {
+  displayName: string;
   coins: number;
   unlockedIds: string[];
   loadout: EquippedLoadout;
@@ -35,6 +36,7 @@ function buildDefaultProfile(): PlayerProfile {
     }
   }
   return {
+    displayName: `HOOPER_${Math.floor(10 + Math.random() * 89)}`,
     coins: 600,
     unlockedIds: [...freeIds],
     loadout: {
@@ -63,6 +65,12 @@ export class PlayerProfileStore {
 
   get(): PlayerProfile {
     return this.profile;
+  }
+
+  setDisplayName(name: string): void {
+    const clean = name.trim().toUpperCase().replace(/[^A-Z0-9_ -]/g, '').slice(0, 14);
+    this.profile.displayName = clean || 'HOOPER_01';
+    this.save();
   }
 
   isUnlocked(id: string): boolean {

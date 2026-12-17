@@ -7,6 +7,13 @@ import { FixedStepLoop, type LoopMetrics } from './core/loop';
 import { SeededRng } from './core/rng';
 import { SettingsStore, type CameraPresetId } from './core/settings';
 import { InputManager } from './input/InputManager';
+import {
+  MatchmakingClient,
+  type MatchedGameInfo,
+  type MatchmakingState,
+  type OnlinePeerInfo,
+} from './net/MatchmakingClient';
+import { OnlineSession } from './net/OnlineSession';
 import { BallPhysicsWorld } from './physics/BallPhysicsWorld';
 import type { CameraPresetConfig } from './render/CameraDirector';
 import type { CourtPalette } from './render/createCourtTextures';
@@ -45,6 +52,14 @@ declare global {
       getMetrics: () => LoopMetrics & { simTick: number; backend: RendererBackendName };
       getSnapshot: () => MatchSnapshot;
       simulateKey: (code: string, down: boolean) => void;
+      getOnlineState: () => {
+        state: MatchmakingState;
+        role: string | null;
+        roomId: string | null;
+        localSlotId: number | null;
+        remoteSlotId: number | null;
+        pingMs: number;
+      };
       forceGameOver: (winnerTeam?: TeamId) => void;
       resetBall: () => void;
     };
@@ -159,7 +174,22 @@ async function bootstrap(): Promise<void> {
   let currSnapshot = sim.getSnapshot();
   let activeSetup: MatchSetupState | null = null;
   let activeLadderTier: LadderTierConfig | null = null;
+  let onlineSession: OnlineSession | null = null;
+  let onlineSnapTick = 0;
   let paused = false;
+
+  const matchmaking = new MatchmakingClient({});
+
+  const buildLocalPeerInfo = (archetype: MatchSetupState['p0Archetype']): OnlinePeerInfo => {
+    const prof = profileStore.get();
+    return {
+      peerId: matchmaking.peerId,
+      displayName: prof.displayName,
+      bodyType: prof.loadout.bodyType,
+      archetype,
+      loadout: { ...prof.loadout },
+    };
+  };
 
   const setCameraPreset = (preset: CameraPresetId, immediate = false) => {
     renderer.setCameraPreset(preset, immediate);
@@ -169,11 +199,29 @@ async function bootstrap(): Promise<void> {
   };
 
   const startMatch = (setup: MatchSetupState, ladderTier: LadderTierConfig | null = null) => {
+    if (!onlineSession) {
+      matchmaking.leaveAll(false);
+    }
     activeSetup = { ...setup };
     activeLadderTier = ladderTier;
     paused = false;
+    loop.setBackgroundStepEnabled(Boolean(onlineSession));
     cpuBrain.reset();
     renderer.clearPlayers();
+    renderer.clearSlotLoadouts();
+    if (onlineSession) {
+      const m = onlineSession.match;
+      const hostSlot = 0;
+      const guestSlot = m.mode === '3v3' ? 3 : m.mode === '2v2' ? 2 : 1;
+      const hostPeer = m.role === 'host' ? m.localPeer : m.remotePeer;
+      const guestPeer = m.role === 'host' ? m.remotePeer : m.localPeer;
+      renderer.setSlotLoadout(hostSlot, hostPeer.loadout);
+      renderer.setSlotLoadout(guestSlot, guestPeer.loadout);
+      hud.setOnlineStatus(true, m.remotePeer.displayName, onlineSession.pingMs, hostPeer.displayName, guestPeer.displayName);
+    } else {
+      renderer.setSlotLoadout(0, profileStore.get().loadout);
+      hud.setOnlineStatus(false);
+    }
     renderer.setLockerMode(false);
 
     const courtDef = courtsData.courts.find((c) => c.id === setup.courtId) ?? defaultCourt;
@@ -190,8 +238,13 @@ async function bootstrap(): Promise<void> {
   };
 
   const returnHome = () => {
+    onlineSession = null;
+    loop.setBackgroundStepEnabled(false);
+    matchmaking.leaveAll(true);
     paused = false;
     renderer.clearPlayers();
+    renderer.clearSlotLoadouts();
+    renderer.setSlotLoadout(0, profileStore.get().loadout);
     renderer.setLockerMode(false);
     renderer.setFollowPlayers(false);
     renderer.setCameraPreset(settingsStore.get().cameraPreset, true);
@@ -199,6 +252,7 @@ async function bootstrap(): Promise<void> {
     sim = new Simulation(activeConfig, tuning, physics);
     prevSnapshot = sim.getSnapshot();
     currSnapshot = sim.getSnapshot();
+    hud.setOnlineStatus(false);
     hud.setVisible(false);
     menu.setScreen('home');
   };
@@ -235,9 +289,91 @@ async function bootstrap(): Promise<void> {
     hud.setVisible(false);
   };
 
+  const startOnlineMatch = (match: MatchedGameInfo) => {
+    onlineSession = new OnlineSession(match);
+    onlineSnapTick = 0;
+    const hostPeer = match.role === 'host' ? match.localPeer : match.remotePeer;
+    const guestPeer = match.role === 'host' ? match.remotePeer : match.localPeer;
+    const teamSize = match.mode === '3v3' ? 3 : match.mode === '2v2' ? 2 : 1;
+
+    const homeSlots = [
+      { control: 'human_kb1' as const, archetype: hostPeer.archetype, bodyType: hostPeer.bodyType },
+      { control: 'cpu' as const, archetype: 'sharpshooter' as const, bodyType: 'wing' as const },
+      { control: 'cpu' as const, archetype: 'big' as const, bodyType: 'big' as const },
+    ];
+    const awaySlots = [
+      { control: 'human_kb2' as const, archetype: guestPeer.archetype, bodyType: guestPeer.bodyType },
+      { control: 'cpu' as const, archetype: 'slasher' as const, bodyType: 'guard' as const },
+      { control: 'cpu' as const, archetype: 'big' as const, bodyType: 'big' as const },
+    ];
+
+    const setup: MatchSetupState = {
+      ...menu.getSetup(),
+      mode: match.mode,
+      courtId: match.courtId,
+      rulesetId: match.rulesetId,
+      difficulty: 'pro',
+      p0Control: 'human_kb1',
+      p0Archetype: hostPeer.archetype,
+      p0BodyType: hostPeer.bodyType,
+      p1Control: 'human_kb2',
+      p1Archetype: guestPeer.archetype,
+      p1BodyType: guestPeer.bodyType,
+      homeSlots: homeSlots.slice(0, teamSize),
+      awaySlots: awaySlots.slice(0, teamSize),
+    };
+    startMatch(setup, null);
+  };
+
+  matchmaking.setCallbacks({
+    onStateChange: (state: MatchmakingState, detail?: string) => {
+      menu.setOnlineStatus(state, detail ?? '', matchmaking.getMatchedInfo());
+    },
+    onMatched: (match: MatchedGameInfo) => {
+      menu.setOnlineStatus('matched', match.roomId, match);
+      startOnlineMatch(match);
+    },
+    onInput: (cmd, sentAtMs) => {
+      onlineSession?.pushRemoteInput(cmd, sentAtMs);
+    },
+    onSnapshot: (snap) => {
+      if (onlineSession && onlineSession.match.role === 'guest') {
+        onlineSession.ingestRemoteSnapshot(snap);
+      }
+    },
+    onPingMs: (ms) => {
+      if (onlineSession) {
+        onlineSession.pingMs = ms;
+        const m = onlineSession.match;
+        const hostName = m.role === 'host' ? m.localPeer.displayName : m.remotePeer.displayName;
+        const guestName = m.role === 'host' ? m.remotePeer.displayName : m.localPeer.displayName;
+        hud.setOnlineStatus(true, m.remotePeer.displayName, ms, hostName, guestName);
+      }
+    },
+    onRematchRequested: () => {
+      if (onlineSession?.match.role === 'host' && activeSetup) {
+        startMatch(activeSetup, null);
+      }
+    },
+    onOpponentLeft: () => {
+      if (!onlineSession) return;
+      onlineSession.opponentDisconnected = true;
+      if (menu.getScreen() === 'playing') {
+        const localTeam: TeamId = onlineSession.match.role === 'host' ? 0 : 1;
+        sim.forceFinish(localTeam);
+        currSnapshot = sim.getSnapshot();
+        handleMatchFinished(currSnapshot, true);
+      }
+    },
+  });
+
   menu = new MenuSystem(document.body, settingsStore, profileStore, {
-    onStartMatch: (setup) => startMatch(setup, null),
+    onStartMatch: (setup) => {
+      onlineSession = null;
+      startMatch(setup, null);
+    },
     onStartLadderMatch: (tier) => {
+      onlineSession = null;
       const base = menu.getSetup();
       const ladderSetup: MatchSetupState = {
         ...base,
@@ -252,6 +388,26 @@ async function bootstrap(): Promise<void> {
         p1Archetype: tier.archetype,
       };
       startMatch(ladderSetup, tier);
+    },
+    onJoinQueue: (mode, courtId, archetype) => {
+      matchmaking.joinQueue(mode, courtId, buildLocalPeerInfo(archetype));
+    },
+    onCreateOnlineRoom: (mode, courtId, archetype) =>
+      matchmaking.createPrivateRoom(mode, courtId, buildLocalPeerInfo(archetype)),
+    onJoinOnlineRoom: (code, archetype) => {
+      matchmaking.joinPrivateRoom(code, buildLocalPeerInfo(archetype));
+    },
+    onCancelOnline: () => {
+      onlineSession = null;
+      matchmaking.leaveAll(true);
+    },
+    onRequestOnlineRematch: () => {
+      if (onlineSession?.match.role === 'host' && activeSetup) {
+        matchmaking.sendRematch();
+        startMatch(activeSetup, null);
+      } else {
+        matchmaking.sendRematch();
+      }
     },
     onResume: () => {
       paused = false;
@@ -334,9 +490,11 @@ async function bootstrap(): Promise<void> {
     }
   );
 
-  const handleMatchFinished = (finalSnap: MatchSnapshot) => {
-    const won = finalSnap.winnerTeam === 0;
-    const p0Pts = finalSnap.players.find((p) => p.slotId === 0)?.stats.points ?? 0;
+  const handleMatchFinished = (finalSnap: MatchSnapshot, opponentForfeited = false) => {
+    const localTeam: TeamId = onlineSession?.match.role === 'guest' ? 1 : 0;
+    const localSlotId = onlineSession ? onlineSession.localSlotId : 0;
+    const won = finalSnap.winnerTeam === localTeam;
+    const p0Pts = finalSnap.players.find((p) => p.slotId === localSlotId)?.stats.points ?? 0;
     const prevTier = profileStore.get().ladderTierUnlocked;
     const totalCoins = profileStore.awardMatchCoins(
       won,
@@ -346,7 +504,7 @@ async function bootstrap(): Promise<void> {
     );
     const ladderUnlocked = profileStore.get().ladderTierUnlocked > prevTier;
     hud.setVisible(false);
-    menu.setScreen('results', finalSnap, totalCoins, ladderUnlocked);
+    menu.setScreen('results', finalSnap, totalCoins, ladderUnlocked, Boolean(onlineSession), opponentForfeited);
   };
 
   let hudAccumMs = 0;
@@ -362,6 +520,59 @@ async function bootstrap(): Promise<void> {
         if (padIdx !== null) assignedPads.add(padIdx);
       }
       input.pollGamepads(assignedPads);
+
+      if (onlineSession && menu.getScreen() === 'playing') {
+        if (onlineSession.match.role === 'guest') {
+          // Guest sends P1/gamepad commands to Host and interpolates authoritative Host snapshots.
+          const guestCmd = input.sampleKeyboardCommand(onlineSession.localSlotId, 'p1');
+          matchmaking.sendInput(guestCmd, performance.now());
+          if (onlineSession.latestSnapshot) {
+            currSnapshot = onlineSession.latestSnapshot;
+            const evs = onlineSession.drainRemoteEvents();
+            if (evs.length > 0) audio.handleSimEvents(evs);
+            if (currSnapshot.phase === 'finished') {
+              handleMatchFinished(currSnapshot);
+            }
+          }
+          input.endFrame();
+          return;
+        }
+
+        // Host runs authoritative sim with Host input + Guest queued input + CPU bots.
+        const commands = activeConfig.slots.map((slot) => {
+          if (slot.slotId === onlineSession!.localSlotId) {
+            return input.sampleKeyboardCommand(slot.slotId, 'p1');
+          }
+          if (slot.slotId === onlineSession!.remoteSlotId) {
+            return onlineSession!.consumeRemoteCommand();
+          }
+          return cpuBrain.decideCommand(
+            slot.slotId,
+            currSnapshot,
+            activeConfig.difficulty ?? 'pro',
+            courtGeometry,
+            aiRng
+          );
+        });
+        sim.step(commands);
+        currSnapshot = sim.getSnapshot();
+        audio.handleSimEvents(currSnapshot.events);
+        onlineSnapTick += 1;
+        // Broadcast at 20 Hz or immediately on game events/phase changes.
+        if (
+          onlineSnapTick % 3 === 0 ||
+          currSnapshot.events.length > 0 ||
+          currSnapshot.phase === 'finished'
+        ) {
+          matchmaking.sendSnapshot(currSnapshot, onlineSession.lastClientInputTimestampMs);
+          onlineSession.lastClientInputTimestampMs = null;
+        }
+        input.endFrame();
+        if (currSnapshot.phase === 'finished') {
+          handleMatchFinished(currSnapshot);
+        }
+        return;
+      }
 
       const commands = activeConfig.slots.map((slot) => {
         if (slot.control === 'human_kb1') {
@@ -485,6 +696,14 @@ async function bootstrap(): Promise<void> {
     }),
     getSnapshot: () => currSnapshot,
     simulateKey: (code, down) => input.simulateKey(code, down),
+    getOnlineState: () => ({
+      state: matchmaking.getState(),
+      role: onlineSession?.match.role ?? null,
+      roomId: onlineSession?.match.roomId ?? null,
+      localSlotId: onlineSession?.localSlotId ?? null,
+      remoteSlotId: onlineSession?.remoteSlotId ?? null,
+      pingMs: onlineSession?.pingMs ?? 0,
+    }),
     forceGameOver: (winnerTeam = 0) => {
       sim.forceFinish(winnerTeam);
       currSnapshot = sim.getSnapshot();
@@ -492,6 +711,13 @@ async function bootstrap(): Promise<void> {
     },
     resetBall: () => sim.resetDemoBallDrop(),
   };
+
+  // Auto-join private room if ?room=HW-XXXX is present in invite URL.
+  const inviteRoom = new URLSearchParams(window.location.search).get('room');
+  if (inviteRoom && inviteRoom.trim().length >= 4) {
+    menu.setScreen('online');
+    matchmaking.joinPrivateRoom(inviteRoom, buildLocalPeerInfo('playmaker'));
+  }
 
   loop.start();
 }

@@ -50,8 +50,10 @@ test('M4 Team Play: 3v3 setup modal, live 3v3 match, and 2P Co-op pass action', 
     });
   });
 
-  // Wait past check_ball (~1s), then tap G to throw pass!
-  await page.waitForTimeout(1200);
+  // Wait past check_ball into live play, then tap G to throw pass!
+  await page.waitForFunction(() => window.__HARDWOOD_DEBUG__?.getSnapshot().phase === 'live', {
+    timeout: 10_000,
+  });
   await page.evaluate(() => {
     window.__HARDWOOD_DEBUG__!.simulateKey('KeyD', true);
     window.__HARDWOOD_DEBUG__!.simulateKey('KeyG', true);

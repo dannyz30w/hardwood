@@ -70,6 +70,7 @@ export class HardwoodRenderer {
   private qualityTier: QualityTier = 'auto';
   private autoScaledDown = false;
   private playerLoadout?: EquippedLoadout;
+  private readonly slotLoadouts = new Map<number, EquippedLoadout>();
   private ballSkinId = 'pro_orange';
 
   private readonly playerRigs = new Map<number, HeroPlayerRig | CapsulePlayerMesh>();
@@ -260,6 +261,18 @@ export class HardwoodRenderer {
     }
   }
 
+  setSlotLoadout(slotId: number, loadout: EquippedLoadout): void {
+    this.slotLoadouts.set(slotId, { ...loadout });
+    const rig = this.playerRigs.get(slotId);
+    if (rig instanceof HeroPlayerRig) {
+      rig.applyLoadout(loadout.bodyType, loadout);
+    }
+  }
+
+  clearSlotLoadouts(): void {
+    this.slotLoadouts.clear();
+  }
+
   setBallSkin(ballSkinId: string): void {
     this.ballSkinId = ballSkinId;
     const mat = this.courtObjects.ballMesh.material as MeshStandardMaterial;
@@ -438,8 +451,10 @@ export class HardwoodRenderer {
     for (const currP of currSnapshot.players) {
       let rig = this.playerRigs.get(currP.slotId);
       if (!rig) {
-        const loadoutForSlot = currP.slotId === 0 ? this.playerLoadout : undefined;
-        const p0Jersey = this.playerLoadout?.jersey ?? '';
+        const loadoutForSlot =
+          this.slotLoadouts.get(currP.slotId) ??
+          (currP.slotId === 0 ? this.playerLoadout : undefined);
+        const p0Jersey = (this.slotLoadouts.get(0) ?? this.playerLoadout)?.jersey ?? '';
         const warmHome =
           p0Jersey === 'rucker_crimson' ||
           p0Jersey === 'sunset_gradient' ||
