@@ -16,7 +16,7 @@ import {
 } from 'three/webgpu';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { EquippedLoadout } from '../core/profile';
-import type { CameraPresetId } from '../core/settings';
+import type { CameraPresetId, QualityTier } from '../core/settings';
 import type { CourtGeometryConfig, MatchSnapshot, TuningConfig } from '../sim/types';
 import { CameraDirector, type CameraPresetConfig } from './CameraDirector';
 import { CapsulePlayerMesh } from './CapsulePlayerMesh';
@@ -67,6 +67,8 @@ export class HardwoodRenderer {
   private readonly courtArenaCache = new Map<string, Group>();
   private currentCourtId = 'night_park';
   private arenaMounted = false;
+  private qualityTier: QualityTier = 'auto';
+  private autoScaledDown = false;
   private playerLoadout?: EquippedLoadout;
   private ballSkinId = 'pro_orange';
 
@@ -269,6 +271,39 @@ export class HardwoodRenderer {
     }
   }
 
+  setQualityTier(tier: QualityTier): void {
+    this.qualityTier = tier;
+    this.autoScaledDown = false;
+    const nativeDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    if (tier === 'low') {
+      this.renderer.setPixelRatio(1);
+      this.renderer.shadowMap.enabled = false;
+      this.crowd.root.visible = false;
+    } else if (tier === 'medium') {
+      this.renderer.setPixelRatio(Math.min(nativeDpr, 1.25));
+      this.renderer.shadowMap.enabled = true;
+      this.crowd.root.visible = true;
+    } else if (tier === 'high') {
+      this.renderer.setPixelRatio(Math.min(nativeDpr, 2));
+      this.renderer.shadowMap.enabled = true;
+      this.crowd.root.visible = true;
+    } else {
+      // Auto tier starts balanced and steps down if integrated GPU frame time exceeds budget.
+      this.renderer.setPixelRatio(Math.min(nativeDpr, 1.5));
+      this.renderer.shadowMap.enabled = true;
+      this.crowd.root.visible = true;
+    }
+    this.handleResize();
+  }
+
+  checkAutoQuality(p95FrameMs: number): void {
+    if (this.qualityTier === 'auto' && !this.autoScaledDown && p95FrameMs > 26) {
+      this.autoScaledDown = true;
+      this.renderer.setPixelRatio(1);
+      this.handleResize();
+    }
+  }
+
   setCameraPreset(preset: CameraPresetId, immediate = false): void {
     this.cameraDirector.setPreset(preset, immediate);
   }
@@ -404,6 +439,13 @@ export class HardwoodRenderer {
       let rig = this.playerRigs.get(currP.slotId);
       if (!rig) {
         const loadoutForSlot = currP.slotId === 0 ? this.playerLoadout : undefined;
+        const p0Jersey = this.playerLoadout?.jersey ?? '';
+        const warmHome =
+          p0Jersey === 'rucker_crimson' ||
+          p0Jersey === 'sunset_gradient' ||
+          p0Jersey === 'gold_rush' ||
+          p0Jersey === 'amber_flare';
+        const awayFallback = warmHome ? 'night_park_ink' : 'rucker_crimson';
         rig = this.heroAsset
           ? new HeroPlayerRig(
               this.heroAsset,
@@ -411,7 +453,8 @@ export class HardwoodRenderer {
               currP.team,
               currP.bodyType,
               currP.control,
-              loadoutForSlot
+              loadoutForSlot,
+              awayFallback
             )
           : new CapsulePlayerMesh(currP.slotId, currP.team, currP.bodyType, currP.control);
         this.playerRigs.set(currP.slotId, rig);

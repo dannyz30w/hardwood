@@ -225,8 +225,156 @@ body,
 
 .slot-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 0.95fr 1.25fr 0.78fr;
   gap: 8px;
+}
+
+.ladder-modal {
+  width: min(940px, 100%);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.ladder-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.ladder-card {
+  padding: 12px 14px;
+  border-radius: 3px;
+  background: var(--panel-elev);
+  border: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ladder-card.is-boss {
+  border-color: rgba(212, 162, 76, 0.55);
+  background: linear-gradient(135deg, rgba(212, 162, 76, 0.12), var(--panel-elev));
+}
+
+.ladder-card.is-locked {
+  opacity: 0.5;
+}
+
+.ladder-card-head,
+.ladder-meta-row,
+.rebind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ladder-num {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.boss-badge {
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: rgba(212, 162, 76, 0.2);
+  border: 1px solid var(--brass);
+  color: var(--brass);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.ladder-title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ladder-meta-row {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.ladder-bounty {
+  color: var(--brass);
+  font-weight: 700;
+}
+
+.rebind-row {
+  font-size: 12px;
+  color: var(--chalk);
+}
+
+.rebind-btn {
+  appearance: none;
+  min-width: 96px;
+  padding: 4px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--hairline-strong);
+  background: #101216;
+  color: var(--chalk);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rebind-btn.is-listening {
+  border-color: var(--orange);
+  color: var(--orange);
+}
+
+.rebind-footer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tutorial-strip {
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 3px;
+  background: rgba(17, 19, 23, 0.9);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--orange);
+  font-size: 12px;
+  color: var(--chalk);
+  z-index: 20;
+  pointer-events: auto;
+}
+
+.tutorial-badge {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--orange);
+}
+
+.tutorial-close {
+  appearance: none;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  cursor: pointer;
+  padding: 0 2px;
 }
 
 .small-modal {

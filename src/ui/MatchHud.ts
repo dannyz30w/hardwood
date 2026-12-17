@@ -35,9 +35,15 @@ export class MatchHud {
   private readonly labGradeEl: HTMLElement;
   private readonly labChanceEl: HTMLElement;
   private readonly labContestEl: HTMLElement;
+  private readonly tutorialEl: HTMLDivElement;
+  private readonly tutorialTextEl: HTMLSpanElement;
   private readonly cameraButtons = new Map<CameraPresetId, HTMLButtonElement>();
 
   private toastTimer = 0;
+  private tutorialDismissed = false;
+  private sawShot = false;
+  private sawPass = false;
+  private sawDribble = false;
 
   constructor(container: HTMLElement, _backend: RendererBackendName, callbacks: MatchHudCallbacks) {
     this.root = document.createElement('div');
@@ -81,6 +87,12 @@ export class MatchHud {
 
       <div class="callouts-banner is-hidden" data-testid="callout-banner"></div>
 
+      <div class="tutorial-strip" data-testid="tutorial-prompt">
+        <span class="tutorial-badge">TIP</span>
+        <span class="tutorial-msg">Hold F to Shoot • Release inside GREEN</span>
+        <button type="button" class="tutorial-close" data-action="dismiss-tutorial" aria-label="Dismiss tip">×</button>
+      </div>
+
       <div class="shot-lab-card is-hidden" data-testid="shot-lab-panel">
         <div class="shot-lab-title">SHOT LAB TELEMETRY</div>
         <div class="shot-lab-grid">
@@ -105,6 +117,12 @@ export class MatchHud {
     this.labGradeEl = this.root.querySelector('[data-testid="lab-grade"]')!;
     this.labChanceEl = this.root.querySelector('[data-testid="lab-chance"]')!;
     this.labContestEl = this.root.querySelector('[data-testid="lab-contest"]')!;
+    this.tutorialEl = this.root.querySelector('[data-testid="tutorial-prompt"]')!;
+    this.tutorialTextEl = this.root.querySelector('.tutorial-msg')!;
+    this.root.querySelector('[data-action="dismiss-tutorial"]')?.addEventListener('click', () => {
+      this.tutorialDismissed = true;
+      this.tutorialEl.classList.add('is-hidden');
+    });
 
     for (const btn of this.root.querySelectorAll<HTMLButtonElement>('[data-cam]')) {
       const id = btn.dataset.cam as CameraPresetId;
@@ -202,6 +220,30 @@ export class MatchHud {
         p0.lastMakeChance !== null ? `${Math.round(p0.lastMakeChance * 100)}%` : '--';
       this.labContestEl.textContent =
         p0.lastContest !== null ? `${Math.round(p0.lastContest * 100)}%` : '--';
+    }
+
+    // Update contextual tutorial strip
+    for (const ev of snapshot.events) {
+      if (ev.type === 'shot_release') this.sawShot = true;
+      if (ev.type === 'pass_thrown') this.sawPass = true;
+      if (ev.type === 'dribble_move') this.sawDribble = true;
+    }
+    const allDone = this.sawShot && this.sawDribble;
+    if (this.tutorialDismissed || showLab || snapshot.phase === 'finished' || allDone) {
+      this.tutorialEl.classList.add('is-hidden');
+    } else {
+      this.tutorialEl.classList.remove('is-hidden');
+      if (snapshot.mustClearArc) {
+        this.tutorialTextEl.textContent = 'Take the ball behind the 3PT arc to clear possession';
+      } else if (p0?.hasBall && team0.length > 1 && !this.sawPass) {
+        this.tutorialTextEl.textContent = 'Tap G to Pass • Hold G for Alley-Oop • Hold F to Shoot';
+      } else if (p0?.hasBall && !this.sawShot) {
+        this.tutorialTextEl.textContent = 'Hold F to Rise • Release on GREEN • H + Move for Dribble Move';
+      } else if (p0 && !p0.hasBall && snapshot.offenseTeam === 0) {
+        this.tutorialTextEl.textContent = 'Cut toward hoop & press G to Call for Pass';
+      } else {
+        this.tutorialTextEl.textContent = 'On Defense: F to Block • G to Steal • H to Slide';
+      }
     }
   }
 

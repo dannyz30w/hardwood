@@ -101,6 +101,7 @@ export class HeroPlayerRig {
   private readonly uniformMats: MeshStandardMaterial[] = [];
   private readonly shoeMats: MeshStandardMaterial[] = [];
   private readonly team: 0 | 1;
+  private awayFallbackJersey = 'rucker_crimson';
   private readonly shadowMesh: Mesh;
   private readonly ringMesh: Mesh;
   private readonly fireRingMesh: Mesh;
@@ -113,9 +114,11 @@ export class HeroPlayerRig {
     team: 0 | 1,
     bodyType: BodyType,
     control: PlayerSnapshot['control'],
-    loadout?: Partial<EquippedLoadout>
+    loadout?: Partial<EquippedLoadout>,
+    awayFallbackJersey = 'rucker_crimson'
   ) {
     this.team = team;
+    this.awayFallbackJersey = awayFallbackJersey;
     const dims = getBodyDimensions(bodyType);
     const scaleH = dims.heightScale;
     const scaleW = dims.widthScale;
@@ -261,14 +264,10 @@ export class HeroPlayerRig {
     this.modelRoot.scale.set(dims.widthScale, dims.heightScale, dims.widthScale);
 
     // 1. Uniform & Shoe Colorways (ensure team 1 always contrasts team 0 kit)
-    const homeWarmKit =
-      loadout?.jersey === 'rucker_crimson' || loadout?.jersey === 'sunset_gradient';
     const jerseyId =
       this.team === 0
         ? (loadout?.jersey ?? skinsData.defaultLoadout.jersey)
-        : homeWarmKit
-          ? 'night_park_ink'
-          : 'rucker_crimson';
+        : (loadout?.jersey ?? this.awayFallbackJersey);
     const jerseyDef =
       skinsData.jersey.find((j) => j.id === jerseyId) ?? skinsData.jersey[0];
     const shoeId = loadout?.shoes ?? skinsData.defaultLoadout.shoes;

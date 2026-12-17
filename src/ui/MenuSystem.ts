@@ -1,9 +1,10 @@
 import archetypesData from '../data/archetypes.json';
 import courtsData from '../data/courts.json';
+import ladderData from '../data/ladder.json';
 import rulesetsData from '../data/rulesets.json';
 import skinsData from '../data/skins.json';
 import type { CosmeticCategory, EquippedLoadout, PlayerProfileStore } from '../core/profile';
-import type { CameraPresetId, SettingsStore } from '../core/settings';
+import type { CameraPresetId, PlayerKeyBindings, QualityTier, SettingsStore } from '../core/settings';
 import type {
   ArchetypeId,
   BodyType,
@@ -16,12 +17,27 @@ import type {
 export type ScreenId =
   | 'home'
   | 'setup'
+  | 'ladder'
   | 'locker'
   | 'playing'
   | 'paused'
   | 'results'
   | 'settings'
   | 'howto';
+
+export interface LadderTierConfig {
+  tier: number;
+  title: string;
+  opponentName: string;
+  mode: Exclude<GameMode, 'practice'>;
+  courtId: string;
+  rulesetId: string;
+  difficulty: DifficultyId;
+  bodyType: BodyType;
+  archetype: ArchetypeId;
+  bountyCoins: number;
+  isBoss: boolean;
+}
 
 export interface SlotSetup {
   control: ControlType;
@@ -47,6 +63,7 @@ export interface MatchSetupState {
 
 export interface MenuCallbacks {
   onStartMatch: (setup: MatchSetupState) => void;
+  onStartLadderMatch: (tier: LadderTierConfig) => void;
   onResume: () => void;
   onRestart: () => void;
   onReturnHome: () => void;
@@ -60,6 +77,19 @@ export interface MenuCallbacks {
 const ARCHETYPES = Object.values(archetypesData.archetypes);
 const COURTS = courtsData.courts;
 const RULESETS = Object.values(rulesetsData.rulesets);
+const LADDER_TIERS = ladderData.tiers as LadderTierConfig[];
+
+function formatKeyLabel(code: string): string {
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code === 'ShiftLeft') return 'L-Shift';
+  if (code === 'ShiftRight') return 'R-Shift';
+  if (code === 'ArrowUp') return 'Up';
+  if (code === 'ArrowDown') return 'Down';
+  if (code === 'ArrowLeft') return 'Left';
+  if (code === 'ArrowRight') return 'Right';
+  return code;
+}
 
 /**
  * Editorial athletic menu system:
@@ -76,6 +106,9 @@ export class MenuSystem {
   private lockerTab: 'bodyType' | CosmeticCategory = 'jersey';
   private lockerNotice = '';
   private lastCoinsEarned = 0;
+  private lastLadderUnlocked = false;
+  private listeningTarget: { player: 'p1' | 'p2'; key: keyof PlayerKeyBindings } | null = null;
+  private activeRebindListener: ((e: KeyboardEvent) => void) | null = null;
   private showMoreOptions = false;
   private setup: MatchSetupState = {
     mode: '1v1',
@@ -126,13 +159,28 @@ export class MenuSystem {
     return { ...this.setup };
   }
 
-  setScreen(screen: ScreenId, resultSnapshot?: MatchSnapshot, coinsEarned = 0): void {
+  setScreen(
+    screen: ScreenId,
+    resultSnapshot?: MatchSnapshot,
+    coinsEarned = 0,
+    ladderUnlocked = false
+  ): void {
+    this.clearRebindListener();
+    this.listeningTarget = null;
     this.screen = screen;
     if (resultSnapshot) {
       this.lastResultSnapshot = resultSnapshot;
       this.lastCoinsEarned = coinsEarned;
+      this.lastLadderUnlocked = ladderUnlocked;
     }
     this.render();
+  }
+
+  private clearRebindListener(): void {
+    if (this.activeRebindListener && typeof window !== 'undefined') {
+      window.removeEventListener('keydown', this.activeRebindListener, true);
+      this.activeRebindListener = null;
+    }
   }
 
   triggerQuickPlay(): void {
@@ -152,6 +200,8 @@ export class MenuSystem {
       this.renderHome();
     } else if (this.screen === 'setup') {
       this.renderSetup();
+    } else if (this.screen === 'ladder') {
+      this.renderLadder();
     } else if (this.screen === 'locker') {
       this.renderLocker();
     } else if (this.screen === 'paused') {
@@ -183,8 +233,9 @@ export class MenuSystem {
               <span>CUSTOMIZE</span>
               <span class="hint">${this.profile.get().coins} HW</span>
             </button>
-            <button type="button" class="menu-btn" data-action="shotlab" data-testid="btn-home-shotlab">
-              <span>SHOT LAB</span>
+            <button type="button" class="menu-btn" data-action="ladder" data-testid="btn-home-ladder">
+              <span>LADDER</span>
+              <span class="hint">Tier ${this.profile.get().ladderTierUnlocked}/10</span>
             </button>
             <button type="button" class="menu-btn" data-action="settings" data-testid="btn-home-settings">
               <span>SETTINGS</span>
@@ -192,8 +243,9 @@ export class MenuSystem {
           </div>
 
           <div class="home-links">
-            <button type="button" class="link-btn" data-action="howto">Controls &amp; Rules</button>
-            <span>1v1 • 2v2 • 3v3 • Local 2P &amp; Gamepad</span>
+            <button type="button" class="link-btn" data-action="shotlab" data-testid="btn-home-shotlab">Shot Lab</button>
+            <button type="button" class="link-btn" data-action="howto" data-testid="btn-home-howto">Controls &amp; Rebind</button>
+            <span>1v1 • 2v2 • 3v3 • Local 2P</span>
           </div>
         </div>
       </div>
@@ -208,6 +260,10 @@ export class MenuSystem {
       this.lockerNotice = '';
       this.callbacks.onOpenLocker();
       this.setScreen('locker');
+    });
+    this.root.querySelector('[data-action="ladder"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.setScreen('ladder');
     });
     this.root.querySelector('[data-action="shotlab"]')?.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -545,6 +601,7 @@ export class MenuSystem {
         <div class="modal-kicker">FINAL</div>
         <h2>${winner === 0 ? 'HOME VICTORY' : 'AWAY VICTORY'} — ${s0} : ${s1}</h2>
         ${this.lastCoinsEarned > 0 ? `<div class="coin-earned-pill">+${this.lastCoinsEarned} HW COINS EARNED</div>` : ''}
+        ${this.lastLadderUnlocked ? `<div class="coin-earned-pill">NEW LADDER TIER UNLOCKED!</div>` : ''}
         <table class="box-score">
           <thead>
             <tr><th>PLAYER</th><th>PTS</th><th>FG</th><th>3PT</th><th>AST</th><th>STL</th><th>BLK</th><th>REB</th></tr>
@@ -593,6 +650,17 @@ export class MenuSystem {
               <option value="low_cinematic" ${s.cameraPreset === 'low_cinematic' ? 'selected' : ''}>Low Cinematic</option>
             </select>
           </label>
+          <label>Graphics Quality
+            <select data-set="quality" data-testid="select-quality">
+              <option value="auto" ${s.quality === 'auto' ? 'selected' : ''}>Auto (60 FPS Target)</option>
+              <option value="high" ${s.quality === 'high' ? 'selected' : ''}>High</option>
+              <option value="medium" ${s.quality === 'medium' ? 'selected' : ''}>Medium</option>
+              <option value="low" ${s.quality === 'low' ? 'selected' : ''}>Low (Max FPS)</option>
+            </select>
+          </label>
+          <label>UI Scale (${Math.round(s.uiScale * 100)}%)
+            <input type="range" min="0.85" max="1.2" step="0.05" value="${s.uiScale}" data-set="uiScale" />
+          </label>
           <label class="toggle-row">
             <input type="checkbox" data-set="colorblindMeter" ${s.colorblindMeter ? 'checked' : ''} />
             Colorblind-safe Shot Meter (Cyan / Gold)
@@ -622,6 +690,14 @@ export class MenuSystem {
       this.settings.update({ cameraPreset: (e.target as HTMLSelectElement).value as CameraPresetId });
       this.callbacks.onSettingsChanged();
     });
+    this.root.querySelector('[data-set="quality"]')?.addEventListener('change', (e) => {
+      this.settings.update({ quality: (e.target as HTMLSelectElement).value as QualityTier });
+      this.callbacks.onSettingsChanged();
+    });
+    this.root.querySelector('[data-set="uiScale"]')?.addEventListener('input', (e) => {
+      this.settings.update({ uiScale: Number((e.target as HTMLInputElement).value) });
+      this.callbacks.onSettingsChanged();
+    });
     this.root.querySelector('[data-set="colorblindMeter"]')?.addEventListener('change', (e) => {
       this.settings.update({ colorblindMeter: (e.target as HTMLInputElement).checked });
       this.callbacks.onSettingsChanged();
@@ -645,39 +721,166 @@ export class MenuSystem {
   }
 
   private renderHowTo(): void {
+    const b = this.settings.get().bindings;
+    const renderBindRow = (player: 'p1' | 'p2', action: keyof PlayerKeyBindings, label: string) => {
+      const listening =
+        this.listeningTarget?.player === player && this.listeningTarget?.key === action;
+      const keyName = listening ? 'PRESS KEY...' : formatKeyLabel(b[player][action]);
+      return `
+        <div class="rebind-row">
+          <span>${label}</span>
+          <button type="button" class="rebind-btn ${listening ? 'is-listening' : ''}" data-rebind-player="${player}" data-rebind-key="${action}" data-testid="rebind-${player}-${action}">
+            ${keyName}
+          </button>
+        </div>
+      `;
+    };
+
     this.root.innerHTML = `
       <div class="glass-modal setup-modal" data-testid="screen-howto">
         <div class="modal-header">
           <div>
-            <div class="modal-kicker">CONTROLS &amp; RULES</div>
+            <div class="modal-kicker">CONTROLS, REBINDING &amp; RULES</div>
             <h2>HOW TO PLAY</h2>
           </div>
           <button type="button" class="icon-close" data-action="close">Back</button>
         </div>
         <div class="howto-grid">
           <div class="slot-card home">
-            <div class="slot-badge">PLAYER 1</div>
-            <p><strong>Move:</strong> W A S D &nbsp;|&nbsp; <strong>Sprint:</strong> Left Shift</p>
-            <p><strong>F:</strong> Hold to Shoot / Tap to Pump Fake / Block</p>
-            <p><strong>G:</strong> Pass (Tap Chest / Hold Lob) • Off-Ball Call • Steal</p>
-            <p><strong>H:</strong> Crossover / Step-Back (Back+H) / Spin (Fwd+H) / Slide</p>
+            <div class="slot-badge">PLAYER 1 (REBINDABLE)</div>
+            ${renderBindRow('p1', 'up', 'Move Up')}
+            ${renderBindRow('p1', 'down', 'Move Down')}
+            ${renderBindRow('p1', 'left', 'Move Left')}
+            ${renderBindRow('p1', 'right', 'Move Right')}
+            ${renderBindRow('p1', 'sprint', 'Sprint')}
+            ${renderBindRow('p1', 'actionA', 'Shoot / Fake / Block')}
+            ${renderBindRow('p1', 'actionB', 'Pass / Call / Steal')}
+            ${renderBindRow('p1', 'actionC', 'Dribble Move / Slide')}
+            ${renderBindRow('p1', 'ability', 'Heat Ability')}
           </div>
           <div class="slot-card away">
             <div class="slot-badge">PLAYER 2 / GAMEPAD</div>
-            <p><strong>Move:</strong> Arrow Keys &nbsp;|&nbsp; <strong>Sprint:</strong> Right Shift</p>
-            <p><strong>K:</strong> Shoot / Pump Fake / Block (Pad: A / Cross)</p>
-            <p><strong>L:</strong> Pass / Call / Steal (Pad: B / Circle)</p>
-            <p><strong>O:</strong> Dribble Move / Slide (Pad: X / Square)</p>
+            ${renderBindRow('p2', 'up', 'Move Up')}
+            ${renderBindRow('p2', 'down', 'Move Down')}
+            ${renderBindRow('p2', 'left', 'Move Left')}
+            ${renderBindRow('p2', 'right', 'Move Right')}
+            ${renderBindRow('p2', 'sprint', 'Sprint')}
+            ${renderBindRow('p2', 'actionA', 'Shoot / Fake / Block')}
+            ${renderBindRow('p2', 'actionB', 'Pass / Call / Steal')}
+            ${renderBindRow('p2', 'actionC', 'Dribble Move / Slide')}
+            ${renderBindRow('p2', 'ability', 'Heat Ability')}
           </div>
         </div>
-        <p class="howto-foot">After a steal or defensive rebound, take the ball back behind the 3-point arc before shooting. Hold Pass near a cutting teammate for an alley-oop lob. Press any button on an idle gamepad mid-match to hot-join!</p>
+        <div class="modal-footer rebind-footer">
+          <button type="button" class="icon-close" data-action="reset-bindings" data-testid="btn-reset-bindings">Reset Defaults</button>
+          <span class="howto-foot">After a steal or defensive rebound, clear past the 3PT arc before shooting. Hold Pass near a cutter for an alley-oop.</span>
+        </div>
       </div>
     `;
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => {
       this.callbacks.onUiClick();
+      this.clearRebindListener();
+      this.listeningTarget = null;
       this.setScreen(this.returnScreenFromModal);
     });
+
+    this.root.querySelector('[data-action="reset-bindings"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.clearRebindListener();
+      this.listeningTarget = null;
+      const def = this.settings.reset();
+      this.settings.update({ bindings: def.bindings });
+      this.callbacks.onSettingsChanged();
+      this.render();
+    });
+
+    for (const btn of this.root.querySelectorAll<HTMLButtonElement>('[data-rebind-player]')) {
+      btn.addEventListener('click', () => {
+        this.callbacks.onUiClick();
+        const player = btn.dataset.rebindPlayer as 'p1' | 'p2';
+        const key = btn.dataset.rebindKey as keyof PlayerKeyBindings;
+        this.listeningTarget = { player, key };
+        this.clearRebindListener();
+
+        this.activeRebindListener = (ev: KeyboardEvent) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (ev.code === 'Escape') {
+            this.listeningTarget = null;
+            this.clearRebindListener();
+            this.render();
+            return;
+          }
+          const cur = this.settings.get().bindings;
+          const next = {
+            ...cur,
+            [player]: { ...cur[player], [key]: ev.code },
+          };
+          this.settings.update({ bindings: next });
+          this.callbacks.onSettingsChanged();
+          this.listeningTarget = null;
+          this.clearRebindListener();
+          this.render();
+        };
+        window.addEventListener('keydown', this.activeRebindListener, true);
+        this.render();
+      });
+    }
+  }
+
+  private renderLadder(): void {
+    const prof = this.profile.get();
+    const cards = LADDER_TIERS.map((t) => {
+      const unlocked = t.tier <= prof.ladderTierUnlocked;
+      const beaten = prof.ladderBeatenTiers.includes(t.tier);
+      const courtName = t.courtId.replace(/_/g, ' ').toUpperCase();
+      return `
+        <div class="ladder-card ${t.isBoss ? 'is-boss' : ''} ${!unlocked ? 'is-locked' : ''}" data-testid="ladder-tier-${t.tier}">
+          <div class="ladder-card-head">
+            <span class="ladder-num">TIER ${t.tier}</span>
+            ${t.isBoss ? '<span class="boss-badge">BOSS</span>' : `<span class="locker-item-meta">${t.mode.toUpperCase()}</span>`}
+          </div>
+          <div class="ladder-title">${t.title}</div>
+          <div class="locker-item-meta">${t.opponentName}</div>
+          <div class="ladder-meta-row">
+            <span>${courtName} • ${t.difficulty.toUpperCase()}</span>
+            <span class="ladder-bounty">+${t.bountyCoins} HW</span>
+          </div>
+          <button type="button" class="menu-btn ${unlocked ? 'primary' : ''}" data-challenge-tier="${t.tier}" data-testid="btn-challenge-${t.tier}" ${!unlocked ? 'disabled' : ''}>
+            <span>${!unlocked ? 'LOCKED' : beaten ? 'REPLAY' : 'CHALLENGE'}</span>
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    this.root.innerHTML = `
+      <div class="glass-modal setup-modal ladder-modal" data-testid="screen-ladder">
+        <div class="modal-header">
+          <div>
+            <div class="modal-kicker">STREETBALL CIRCUIT • ${prof.ladderBeatenTiers.length}/10 CLEARED</div>
+            <h2>10-TIER CPU LADDER</h2>
+          </div>
+          <button type="button" class="icon-close" data-action="back">Back</button>
+        </div>
+        <div class="ladder-grid">${cards}</div>
+      </div>
+    `;
+
+    this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.setScreen('home');
+    });
+
+    for (const btn of this.root.querySelectorAll<HTMLButtonElement>('[data-challenge-tier]')) {
+      btn.addEventListener('click', () => {
+        const tierNum = Number(btn.dataset.challengeTier);
+        const tier = LADDER_TIERS.find((x) => x.tier === tierNum);
+        if (!tier) return;
+        this.callbacks.onUiClick();
+        this.callbacks.onStartLadderMatch(tier);
+      });
+    }
   }
 
   private renderLocker(): void {

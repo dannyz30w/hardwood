@@ -22,7 +22,12 @@ import {
   type TuningConfig,
 } from './sim/types';
 import { MatchHud } from './ui/MatchHud';
-import { MenuSystem, type MatchSetupState, type ScreenId } from './ui/MenuSystem';
+import {
+  MenuSystem,
+  type LadderTierConfig,
+  type MatchSetupState,
+  type ScreenId,
+} from './ui/MenuSystem';
 import { TuningPanel } from './ui/TuningPanel';
 
 declare global {
@@ -134,6 +139,8 @@ async function bootstrap(): Promise<void> {
     const s = settingsStore.get();
     audio.setVolumes(s.masterVolume, s.sfxVolume, s.musicVolume);
     renderer.setAccessibility(s.reducedMotion, s.colorblindMeter);
+    renderer.setQualityTier(s.quality);
+    document.documentElement.style.fontSize = `${Math.round(s.uiScale * 16)}px`;
   };
   applySettings();
 
@@ -151,6 +158,7 @@ async function bootstrap(): Promise<void> {
   let prevSnapshot = sim.getSnapshot();
   let currSnapshot = sim.getSnapshot();
   let activeSetup: MatchSetupState | null = null;
+  let activeLadderTier: LadderTierConfig | null = null;
   let paused = false;
 
   const setCameraPreset = (preset: CameraPresetId, immediate = false) => {
@@ -160,8 +168,9 @@ async function bootstrap(): Promise<void> {
     tuningPanel.setCameraValue(preset);
   };
 
-  const startMatch = (setup: MatchSetupState) => {
+  const startMatch = (setup: MatchSetupState, ladderTier: LadderTierConfig | null = null) => {
     activeSetup = { ...setup };
+    activeLadderTier = ladderTier;
     paused = false;
     cpuBrain.reset();
     renderer.clearPlayers();
@@ -227,14 +236,30 @@ async function bootstrap(): Promise<void> {
   };
 
   menu = new MenuSystem(document.body, settingsStore, profileStore, {
-    onStartMatch: (setup) => startMatch(setup),
+    onStartMatch: (setup) => startMatch(setup, null),
+    onStartLadderMatch: (tier) => {
+      const base = menu.getSetup();
+      const ladderSetup: MatchSetupState = {
+        ...base,
+        mode: tier.mode,
+        courtId: tier.courtId,
+        rulesetId: tier.rulesetId,
+        difficulty: tier.difficulty,
+        p0Control: 'human_kb1',
+        p0BodyType: profileStore.get().loadout.bodyType,
+        p1Control: 'cpu',
+        p1BodyType: tier.bodyType,
+        p1Archetype: tier.archetype,
+      };
+      startMatch(ladderSetup, tier);
+    },
     onResume: () => {
       paused = false;
       menu.setScreen('playing');
       hud.setVisible(true);
     },
     onRestart: () => {
-      if (activeSetup) startMatch(activeSetup);
+      if (activeSetup) startMatch(activeSetup, activeLadderTier);
     },
     onReturnHome: returnHome,
     onOpenLocker: openLockerShowcase,
@@ -309,6 +334,21 @@ async function bootstrap(): Promise<void> {
     }
   );
 
+  const handleMatchFinished = (finalSnap: MatchSnapshot) => {
+    const won = finalSnap.winnerTeam === 0;
+    const p0Pts = finalSnap.players.find((p) => p.slotId === 0)?.stats.points ?? 0;
+    const prevTier = profileStore.get().ladderTierUnlocked;
+    const totalCoins = profileStore.awardMatchCoins(
+      won,
+      p0Pts,
+      activeLadderTier?.tier,
+      activeLadderTier?.bountyCoins ?? 0
+    );
+    const ladderUnlocked = profileStore.get().ladderTierUnlocked > prevTier;
+    hud.setVisible(false);
+    menu.setScreen('results', finalSnap, totalCoins, ladderUnlocked);
+  };
+
   let hudAccumMs = 0;
 
   const loop = new FixedStepLoop({
@@ -369,11 +409,7 @@ async function bootstrap(): Promise<void> {
       input.endFrame();
 
       if (currSnapshot.phase === 'finished' && menu.getScreen() === 'playing') {
-        const won = currSnapshot.winnerTeam === 0;
-        const p0Pts = currSnapshot.players.find((p) => p.slotId === 0)?.stats.points ?? 0;
-        const coins = profileStore.awardMatchCoins(won, p0Pts);
-        hud.setVisible(false);
-        menu.setScreen('results', currSnapshot, coins);
+        handleMatchFinished(currSnapshot);
       }
     },
     onRender: (alpha, frameDeltaMs) => {
@@ -384,7 +420,11 @@ async function bootstrap(): Promise<void> {
       hudAccumMs += frameDeltaMs;
       if (hudAccumMs >= 200) {
         hudAccumMs = 0;
-        hud.updateMetrics(loop.getMetrics());
+        const metrics = loop.getMetrics();
+        hud.updateMetrics(metrics);
+        if (metrics.framesRendered > 60) {
+          renderer.checkAutoQuality(metrics.p95FrameMs);
+        }
       }
     },
   });
@@ -448,8 +488,7 @@ async function bootstrap(): Promise<void> {
     forceGameOver: (winnerTeam = 0) => {
       sim.forceFinish(winnerTeam);
       currSnapshot = sim.getSnapshot();
-      hud.setVisible(false);
-      menu.setScreen('results', currSnapshot);
+      handleMatchFinished(currSnapshot);
     },
     resetBall: () => sim.resetDemoBallDrop(),
   };

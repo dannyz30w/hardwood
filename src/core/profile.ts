@@ -93,8 +93,17 @@ export class PlayerProfileStore {
     return true;
   }
 
-  awardMatchCoins(won: boolean, playerPoints: number, ladderTier?: number): number {
-    const reward = (won ? 120 : 45) + Math.min(80, playerPoints * 4) + (ladderTier && won ? ladderTier * 20 : 0);
+  awardMatchCoins(
+    won: boolean,
+    playerPoints: number,
+    ladderTier?: number,
+    bonusCoins = 0
+  ): number {
+    const reward =
+      (won ? 120 : 45) +
+      Math.min(80, playerPoints * 4) +
+      (ladderTier && won ? ladderTier * 20 : 0) +
+      (won ? Math.max(0, bonusCoins) : 0);
     this.profile.coins += reward;
     this.profile.pointsScored += playerPoints;
     if (won) {
