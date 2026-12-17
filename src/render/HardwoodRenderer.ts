@@ -15,6 +15,7 @@ import { CapsulePlayerMesh } from './CapsulePlayerMesh';
 import { createCourtScene, type CourtSceneObjects } from './createCourtScene';
 import type { CourtPalette } from './createCourtTextures';
 import { CourtVfx } from './CourtVfx';
+import { HeroPlayerRig, loadHeroAsset, type LoadedHeroAsset } from './HeroPlayerRig';
 import { ShotMeterMesh } from './ShotMeterMesh';
 
 export type RendererBackendName = 'webgpu' | 'webgl2';
@@ -30,7 +31,7 @@ export interface HardwoodRendererOptions {
 
 /**
  * Three.js WebGPURenderer scene controller (with automatic WebGL2 fallback).
- * Interpolates between consecutive 60 Hz simulation snapshots without mutating sim state.
+ * Renders 2K rigged HeroPlayerRig characters (with CapsulePlayerMesh fallback).
  */
 export class HardwoodRenderer {
   private readonly container: HTMLElement;
@@ -42,8 +43,9 @@ export class HardwoodRenderer {
   private readonly vfx: CourtVfx;
   private readonly tuning: TuningConfig;
   private readonly backend: RendererBackendName;
+  private readonly heroAsset: LoadedHeroAsset | null;
 
-  private readonly playerMeshes = new Map<number, CapsulePlayerMesh>();
+  private readonly playerRigs = new Map<number, HeroPlayerRig | CapsulePlayerMesh>();
   private readonly meterMeshes = new Map<number, ShotMeterMesh>();
   private reducedMotion = false;
   private colorblindMeter = false;
@@ -64,11 +66,13 @@ export class HardwoodRenderer {
   private constructor(
     options: HardwoodRendererOptions,
     renderer: WebGPURenderer,
-    backend: RendererBackendName
+    backend: RendererBackendName,
+    heroAsset: LoadedHeroAsset | null
   ) {
     this.container = options.container;
     this.renderer = renderer;
     this.backend = backend;
+    this.heroAsset = heroAsset;
     this.courtGeometry = options.courtGeometry;
     this.tuning = { ...options.tuning };
 
@@ -116,7 +120,10 @@ export class HardwoodRenderer {
     renderer.toneMappingExposure = options.tuning.exposure;
     renderer.shadowMap.enabled = true;
 
-    await renderer.init();
+    const [, heroAsset] = await Promise.all([
+      renderer.init(),
+      loadHeroAsset('./assets/hero_base.glb').catch(() => null),
+    ]);
 
     const backendAny = renderer.backend as { isWebGPUBackend?: boolean };
     const backend: RendererBackendName = backendAny?.isWebGPUBackend ? 'webgpu' : 'webgl2';
@@ -127,7 +134,7 @@ export class HardwoodRenderer {
     canvas.style.display = 'block';
     options.container.appendChild(canvas);
 
-    const instance = new HardwoodRenderer(options, renderer, backend);
+    const instance = new HardwoodRenderer(options, renderer, backend, heroAsset);
     await instance.warmup();
     return instance;
   }
@@ -135,6 +142,10 @@ export class HardwoodRenderer {
   private async warmup(): Promise<void> {
     await this.renderer.compileAsync(this.scene, this.cameraDirector.camera);
     await this.renderer.renderAsync(this.scene, this.cameraDirector.camera);
+  }
+
+  isHeroModelLoaded(): boolean {
+    return this.heroAsset !== null;
   }
 
   getBackend(): RendererBackendName {
@@ -170,11 +181,11 @@ export class HardwoodRenderer {
   }
 
   clearPlayers(): void {
-    for (const m of this.playerMeshes.values()) {
-      this.scene.remove(m.root);
-      m.dispose();
+    for (const rig of this.playerRigs.values()) {
+      this.scene.remove(rig.root);
+      rig.dispose();
     }
-    this.playerMeshes.clear();
+    this.playerRigs.clear();
 
     for (const meter of this.meterMeshes.values()) {
       this.scene.remove(meter.root);
@@ -231,13 +242,13 @@ export class HardwoodRenderer {
       this.courtObjects.rimGroup.rotation.set(0, 0, 0);
     }
 
-    // 3. Sync capsule players & foot shot meters (if active match).
+    // 3. Sync HeroPlayerRig (or CapsulePlayerMesh fallback) & foot shot meters.
     const activeIds = new Set(currSnapshot.players.map((p) => p.slotId));
-    for (const [slotId, mesh] of this.playerMeshes) {
+    for (const [slotId, rig] of this.playerRigs) {
       if (!activeIds.has(slotId)) {
-        this.scene.remove(mesh.root);
-        mesh.dispose();
-        this.playerMeshes.delete(slotId);
+        this.scene.remove(rig.root);
+        rig.dispose();
+        this.playerRigs.delete(slotId);
       }
     }
     for (const [slotId, meter] of this.meterMeshes) {
@@ -248,12 +259,20 @@ export class HardwoodRenderer {
       }
     }
 
+    const ballWorldPos = {
+      x: this.courtObjects.ballMesh.position.x,
+      y: this.courtObjects.ballMesh.position.y,
+      z: this.courtObjects.ballMesh.position.z,
+    };
+
     for (const currP of currSnapshot.players) {
-      let mesh = this.playerMeshes.get(currP.slotId);
-      if (!mesh) {
-        mesh = new CapsulePlayerMesh(currP.slotId, currP.team, currP.bodyType, currP.control);
-        this.playerMeshes.set(currP.slotId, mesh);
-        this.scene.add(mesh.root);
+      let rig = this.playerRigs.get(currP.slotId);
+      if (!rig) {
+        rig = this.heroAsset
+          ? new HeroPlayerRig(this.heroAsset, currP.slotId, currP.team, currP.bodyType, currP.control)
+          : new CapsulePlayerMesh(currP.slotId, currP.team, currP.bodyType, currP.control);
+        this.playerRigs.set(currP.slotId, rig);
+        this.scene.add(rig.root);
       }
       let meter = this.meterMeshes.get(currP.slotId);
       if (!meter) {
@@ -263,17 +282,35 @@ export class HardwoodRenderer {
         this.scene.add(meter.root);
       }
       const prevP = prevSnapshot.players.find((p) => p.slotId === currP.slotId) ?? currP;
-      mesh.update(prevP, currP, t, currSnapshot.simTimeSec);
+      if (rig instanceof HeroPlayerRig) {
+        rig.update(prevP, currP, t, dtSec, currSnapshot.simTimeSec, ballWorldPos);
+        // Attach ball cleanly to shooter's hand grip bone during held/gather states!
+        if (
+          currP.hasBall &&
+          (currSnapshot.ball.state === 'Held' || currP.actionState === 'shoot_gather')
+        ) {
+          const grip = rig.getBallGripWorldPos(currP.dribbleHand);
+          if (grip) {
+            this.courtObjects.ballMesh.position.set(grip.x, grip.y, grip.z);
+          }
+        }
+      } else {
+        rig.update(prevP, currP, t, currSnapshot.simTimeSec);
+      }
       meter.update(currP, dtSec);
     }
 
     // 4. Update VFX & camera.
-    const ballPos = {
-      x: this.courtObjects.ballMesh.position.x,
-      y: this.courtObjects.ballMesh.position.y,
-      z: this.courtObjects.ballMesh.position.z,
-    };
-    this.vfx.update(currSnapshot, ballPos, dtSec, this.reducedMotion);
+    this.vfx.update(
+      currSnapshot,
+      {
+        x: this.courtObjects.ballMesh.position.x,
+        y: this.courtObjects.ballMesh.position.y,
+        z: this.courtObjects.ballMesh.position.z,
+      },
+      dtSec,
+      this.reducedMotion
+    );
     this.cameraDirector.update(
       dtSec,
       this.tuning.cameraDamping,

@@ -29,8 +29,10 @@ declare global {
     __HARDWOOD_DEBUG__?: {
       ready: boolean;
       backend: RendererBackendName;
+      isHeroModelLoaded: () => boolean;
       getScreen: () => ScreenId;
       startMatch: (setupOverride?: Partial<MatchSetupState>) => void;
+      startSixHeroShowcase: () => void;
       setCameraPreset: (preset: CameraPresetId, immediate?: boolean) => void;
       getCameraPreset: () => CameraPresetId;
       getMetrics: () => LoopMetrics & { simTick: number; backend: RendererBackendName };
@@ -292,10 +294,38 @@ async function bootstrap(): Promise<void> {
   window.__HARDWOOD_DEBUG__ = {
     ready: true,
     backend: renderer.getBackend(),
+    isHeroModelLoaded: () => renderer.isHeroModelLoaded(),
     getScreen: () => menu.getScreen(),
     startMatch: (override) => {
       const base = menu.getSetup();
       startMatch({ ...base, ...override });
+    },
+    startSixHeroShowcase: () => {
+      paused = false;
+      cpuBrain.reset();
+      renderer.clearPlayers();
+      renderer.setFollowPlayers(true);
+      activeConfig = {
+        seed: 303,
+        mode: '3v3',
+        courtId: 'night_park',
+        rulesetId: 'street',
+        difficulty: 'pro',
+        courtGeometry,
+        slots: [
+          { slotId: 0, team: 0, control: 'cpu', bodyType: 'guard', archetype: 'playmaker' },
+          { slotId: 1, team: 0, control: 'cpu', bodyType: 'wing', archetype: 'sharpshooter' },
+          { slotId: 2, team: 0, control: 'cpu', bodyType: 'big', archetype: 'big' },
+          { slotId: 3, team: 1, control: 'cpu', bodyType: 'guard', archetype: 'slasher' },
+          { slotId: 4, team: 1, control: 'cpu', bodyType: 'wing', archetype: 'defender' },
+          { slotId: 5, team: 1, control: 'cpu', bodyType: 'big', archetype: 'big' },
+        ],
+      };
+      sim = new Simulation(activeConfig, tuning, physics);
+      prevSnapshot = sim.getSnapshot();
+      currSnapshot = sim.getSnapshot();
+      menu.setScreen('playing');
+      hud.setVisible(true);
     },
     setCameraPreset,
     getCameraPreset: () => renderer.getCameraPreset(),
