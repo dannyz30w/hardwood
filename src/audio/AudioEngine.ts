@@ -7,8 +7,11 @@ import type { SimEvent } from '../sim/types';
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private musicTimerId: number | null = null;
+  private beatStep = 0;
   private masterVolume = 0.85;
   private sfxVolume = 0.9;
+  private musicVolume = 0.45;
 
   unlock(): void {
     if (typeof window === 'undefined') return;
@@ -19,11 +22,80 @@ export class AudioEngine {
     if (this.ctx?.state === 'suspended') {
       void this.ctx.resume();
     }
+    this.ensureMusicLoop();
   }
 
-  setVolumes(master: number, sfx: number): void {
+  setVolumes(master: number, sfx: number, music = this.musicVolume): void {
     this.masterVolume = Math.max(0, Math.min(1, master));
     this.sfxVolume = Math.max(0, Math.min(1, sfx));
+    this.musicVolume = Math.max(0, Math.min(1, music));
+  }
+
+  private ensureMusicLoop(): void {
+    if (this.musicTimerId !== null || typeof window === 'undefined') return;
+    // 92 BPM subtle streetball instrumental groove (16th-note step = 163 ms)
+    const bassNotes = [55.0, 0, 55.0, 65.41, 0, 73.42, 65.41, 0, 49.0, 0, 49.0, 61.74, 0, 65.41, 55.0, 0];
+    this.musicTimerId = window.setInterval(() => {
+      if (!this.ctx || this.ctx.state !== 'running') return;
+      const musicLevel = this.masterVolume * this.musicVolume;
+      if (musicLevel <= 0.01) return;
+
+      const step = this.beatStep % 16;
+      this.beatStep += 1;
+
+      const bassHz = bassNotes[step];
+      if (bassHz > 0) {
+        this.playMusicTone(bassHz, bassHz * 0.98, 0.24, 0.075 * musicLevel, 'triangle');
+      }
+      if (step === 0 || step === 8 || step === 10) {
+        this.playMusicTone(110, 44, 0.14, 0.095 * musicLevel, 'sine'); // Kick
+      }
+      if (step === 4 || step === 12) {
+        this.playMusicNoise(1400, 0.08, 0.045 * musicLevel); // Crisp rim snare
+      } else if (step % 2 === 1) {
+        this.playMusicNoise(5800, 0.03, 0.018 * musicLevel); // Subtle hat
+      }
+    }, 163);
+  }
+
+  private playMusicTone(
+    fStart: number,
+    fEnd: number,
+    durSec: number,
+    peak: number,
+    type: OscillatorType
+  ): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(fStart, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(25, fEnd), now + durSec);
+    gain.gain.setValueAtTime(Math.max(0.0001, peak), now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + durSec);
+  }
+
+  private playMusicNoise(freq: number, durSec: number, peak: number): void {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = freq;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(Math.max(0.0001, peak), now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start(now);
+    src.stop(now + durSec);
   }
 
   playUiClick(): void {
@@ -178,6 +250,10 @@ export class AudioEngine {
   }
 
   dispose(): void {
+    if (this.musicTimerId !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.musicTimerId);
+      this.musicTimerId = null;
+    }
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;

@@ -569,6 +569,9 @@ export class MenuSystem {
           <label>SFX Volume (${Math.round(s.sfxVolume * 100)}%)
             <input type="range" min="0" max="1" step="0.05" value="${s.sfxVolume}" data-set="sfxVolume" />
           </label>
+          <label>Music Volume (${Math.round(s.musicVolume * 100)}%)
+            <input type="range" min="0" max="1" step="0.05" value="${s.musicVolume}" data-set="musicVolume" />
+          </label>
         </div>
       </div>
     `;
@@ -595,6 +598,10 @@ export class MenuSystem {
     });
     this.root.querySelector('[data-set="sfxVolume"]')?.addEventListener('input', (e) => {
       this.settings.update({ sfxVolume: Number((e.target as HTMLInputElement).value) });
+      this.callbacks.onSettingsChanged();
+    });
+    this.root.querySelector('[data-set="musicVolume"]')?.addEventListener('input', (e) => {
+      this.settings.update({ musicVolume: Number((e.target as HTMLInputElement).value) });
       this.callbacks.onSettingsChanged();
     });
   }

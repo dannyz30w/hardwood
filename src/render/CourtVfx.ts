@@ -7,7 +7,7 @@ import {
 } from 'three/webgpu';
 import type { CourtGeometryConfig, MatchSnapshot, Vec3 } from '../sim/types';
 
-interface DustParticle {
+interface BurstParticle {
   mesh: Mesh;
   mat: MeshBasicMaterial;
   vx: number;
@@ -27,15 +27,21 @@ export class CourtVfx {
   private readonly trailMats: MeshBasicMaterial[] = [];
   private trailCursor = 0;
 
-  private readonly dustPool: DustParticle[] = [];
+  private readonly dustPool: BurstParticle[] = [];
+  private readonly sparkPool: BurstParticle[] = [];
+  private readonly impactRing: Mesh;
+  private readonly impactRingMat: MeshBasicMaterial;
+  private impactRingLife = 0;
   private readonly clearArcRing: Mesh;
   private readonly clearArcMat: MeshBasicMaterial;
   private readonly passTargetRing: Mesh;
   private readonly passTargetMat: MeshBasicMaterial;
   private readonly callForPassRing: Mesh;
   private readonly callForPassMat: MeshBasicMaterial;
+  private readonly rimY: number;
 
   constructor(geom: CourtGeometryConfig) {
+    this.rimY = geom.rimHeight;
     // 14 pooled shot-trail spheres.
     const trailGeo = new SphereGeometry(0.08, 10, 8);
     for (let i = 0; i < 14; i += 1) {
@@ -108,6 +114,62 @@ export class CourtVfx {
     this.callForPassRing.position.y = 0.02;
     this.callForPassRing.visible = false;
     this.root.add(this.callForPassRing);
+
+    // 16 pooled rim spark particles for swishes, dunks, alley-oops, and blocks.
+    const sparkGeo = new SphereGeometry(0.045, 6, 6);
+    for (let i = 0; i < 16; i += 1) {
+      const mat = new MeshBasicMaterial({
+        color: 0xffb347,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const mesh = new Mesh(sparkGeo, mat);
+      mesh.visible = false;
+      this.root.add(mesh);
+      this.sparkPool.push({ mesh, mat, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.45 });
+    }
+
+    // Expanding shockwave ring at the rim on swish / dunk / alley-oop.
+    const impactGeo = new RingGeometry(0.24, 0.34, 32);
+    impactGeo.rotateX(-Math.PI / 2);
+    this.impactRingMat = new MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.impactRing = new Mesh(impactGeo, this.impactRingMat);
+    this.impactRing.position.set(0, geom.rimHeight, 0);
+    this.impactRing.visible = false;
+    this.root.add(this.impactRing);
+  }
+
+  spawnRimBurst(pos: Vec3, colorHex: number, count = 12): void {
+    this.impactRing.position.set(pos.x, this.rimY, pos.z);
+    this.impactRing.scale.setScalar(1);
+    this.impactRingMat.color.setHex(colorHex);
+    this.impactRingMat.opacity = 0.85;
+    this.impactRing.visible = true;
+    this.impactRingLife = 0.42;
+
+    let spawned = 0;
+    for (const p of this.sparkPool) {
+      if (p.life > 0) continue;
+      const angle = (spawned / Math.max(1, count)) * Math.PI * 2;
+      p.life = 0.45;
+      p.maxLife = 0.45;
+      p.vx = Math.cos(angle) * 2.2;
+      p.vy = -0.8 + (spawned % 3) * 1.1;
+      p.vz = Math.sin(angle) * 2.2;
+      p.mesh.position.set(pos.x, pos.y, pos.z);
+      p.mesh.scale.setScalar(1.0);
+      p.mesh.visible = true;
+      p.mat.color.setHex(colorHex);
+      p.mat.opacity = 0.95;
+      spawned += 1;
+      if (spawned >= count) break;
+    }
   }
 
   spawnDustBurst(pos: Vec3, count = 4): void {
@@ -138,11 +200,17 @@ export class CourtVfx {
       this.clearArcRing.visible = false;
     }
 
-    // Spawn dust on dribble_move / crossover_stumble events.
+    // Spawn dust & rim spark bursts on gameplay events.
     if (!reducedMotion) {
       for (const ev of snapshot.events) {
         if ((ev.type === 'dribble_move' || ev.type === 'crossover_stumble') && ev.position) {
           this.spawnDustBurst(ev.position, 5);
+        } else if (ev.type === 'swish' && ev.position) {
+          this.spawnRimBurst(ev.position, 0x34d399, 10);
+        } else if ((ev.type === 'dunk_flush' || ev.type === 'alley_oop') && ev.position) {
+          this.spawnRimBurst(ev.position, 0xf97316, 16);
+        } else if (ev.type === 'block_swat' && ev.position) {
+          this.spawnRimBurst(ev.position, 0x38bdf8, 8);
         }
       }
     }
@@ -209,6 +277,32 @@ export class CourtVfx {
       p.mesh.position.z += p.vz * dtSec;
       p.mesh.scale.addScalar(dtSec * 2.2);
       p.mat.opacity = (p.life / p.maxLife) * 0.42;
+    }
+
+    // Update rim spark particles & shockwave ring.
+    if (this.impactRingLife > 0) {
+      this.impactRingLife -= dtSec;
+      if (this.impactRingLife <= 0) {
+        this.impactRing.visible = false;
+      } else {
+        const prog = 1 - this.impactRingLife / 0.42;
+        this.impactRing.scale.setScalar(1 + prog * 3.4);
+        this.impactRingMat.opacity = (1 - prog) * 0.8;
+      }
+    }
+    for (const p of this.sparkPool) {
+      if (p.life <= 0) continue;
+      p.life -= dtSec;
+      if (p.life <= 0) {
+        p.mesh.visible = false;
+        continue;
+      }
+      p.vy -= 6.5 * dtSec;
+      p.mesh.position.x += p.vx * dtSec;
+      p.mesh.position.y += p.vy * dtSec;
+      p.mesh.position.z += p.vz * dtSec;
+      p.mesh.scale.setScalar(Math.max(0.2, p.life / p.maxLife));
+      p.mat.opacity = (p.life / p.maxLife) * 0.95;
     }
   }
 

@@ -2,21 +2,39 @@ import {
   AgXToneMapping,
   AmbientLight,
   Color,
+  FogExp2,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
   PMREMGenerator,
   Quaternion,
   Scene,
+  SphereGeometry,
   Vector3,
   WebGPURenderer,
 } from 'three/webgpu';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CameraPresetId } from '../core/settings';
 import type { CourtGeometryConfig, MatchSnapshot, TuningConfig } from '../sim/types';
 import { CameraDirector, type CameraPresetConfig } from './CameraDirector';
 import { CapsulePlayerMesh } from './CapsulePlayerMesh';
+import { CourtCrowd } from './CourtCrowd';
 import { createCourtScene, type CourtSceneObjects } from './createCourtScene';
 import type { CourtPalette } from './createCourtTextures';
 import { CourtVfx } from './CourtVfx';
 import { HeroPlayerRig, loadHeroAsset, type LoadedHeroAsset } from './HeroPlayerRig';
 import { ShotMeterMesh } from './ShotMeterMesh';
+
+async function loadCourtGlb(url: string): Promise<Group | null> {
+  try {
+    const loader = new GLTFLoader();
+    const gltf = await loader.loadAsync(url);
+    return gltf.scene;
+  } catch {
+    return null;
+  }
+}
 
 export type RendererBackendName = 'webgpu' | 'webgl2';
 
@@ -41,9 +59,13 @@ export class HardwoodRenderer {
   private readonly courtGeometry: CourtGeometryConfig;
   private readonly cameraDirector: CameraDirector;
   private readonly vfx: CourtVfx;
+  private readonly crowd: CourtCrowd;
   private readonly tuning: TuningConfig;
   private readonly backend: RendererBackendName;
   private readonly heroAsset: LoadedHeroAsset | null;
+  private readonly courtArenaCache = new Map<string, Group>();
+  private currentCourtId = 'night_park';
+  private arenaMounted = false;
 
   private readonly playerRigs = new Map<number, HeroPlayerRig | CapsulePlayerMesh>();
   private readonly meterMeshes = new Map<number, ShotMeterMesh>();
@@ -67,7 +89,8 @@ export class HardwoodRenderer {
     options: HardwoodRendererOptions,
     renderer: WebGPURenderer,
     backend: RendererBackendName,
-    heroAsset: LoadedHeroAsset | null
+    heroAsset: LoadedHeroAsset | null,
+    initialCourtArena: Group | null
   ) {
     this.container = options.container;
     this.renderer = renderer;
@@ -78,24 +101,23 @@ export class HardwoodRenderer {
 
     this.scene = new Scene();
     this.scene.background = new Color(options.palette.skyTop);
+    this.scene.fog = new FogExp2(options.palette.skyBottom, 0.0095);
 
     this.courtObjects = createCourtScene(options.courtGeometry, options.palette, this.tuning);
     this.scene.add(this.courtObjects.root);
 
+    if (initialCourtArena) {
+      this.courtArenaCache.set('night_park', initialCourtArena);
+      this.mountArenaScene(initialCourtArena);
+    }
+
     this.vfx = new CourtVfx(options.courtGeometry);
     this.scene.add(this.vfx.root);
 
-    try {
-      const envScene = new Scene();
-      envScene.background = new Color(options.palette.skyBottom);
-      envScene.add(new AmbientLight(0xffffff, 1.5));
-      const pmrem = new PMREMGenerator(this.renderer);
-      const envRT = pmrem.fromScene(envScene, 0.04);
-      this.scene.environment = envRT.texture;
-      pmrem.dispose();
-    } catch {
-      // Safe fallback if PMREM isn't supported.
-    }
+    this.crowd = new CourtCrowd();
+    this.scene.add(this.crowd.root);
+
+    this.updateEnvironmentMap(options.palette);
 
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
@@ -120,9 +142,10 @@ export class HardwoodRenderer {
     renderer.toneMappingExposure = options.tuning.exposure;
     renderer.shadowMap.enabled = true;
 
-    const [, heroAsset] = await Promise.all([
+    const [, heroAsset, nightParkArena] = await Promise.all([
       renderer.init(),
       loadHeroAsset('./assets/hero_base.glb').catch(() => null),
+      loadCourtGlb('./assets/court_night_park.glb'),
     ]);
 
     const backendAny = renderer.backend as { isWebGPUBackend?: boolean };
@@ -134,9 +157,63 @@ export class HardwoodRenderer {
     canvas.style.display = 'block';
     options.container.appendChild(canvas);
 
-    const instance = new HardwoodRenderer(options, renderer, backend, heroAsset);
+    const instance = new HardwoodRenderer(options, renderer, backend, heroAsset, nightParkArena);
     await instance.warmup();
     return instance;
+  }
+
+  private mountArenaScene(template: Group): void {
+    const clone = template.clone(true);
+    clone.traverse((obj) => {
+      if (obj instanceof Mesh) {
+        const nameLower = obj.name.toLowerCase();
+        const isHeavyPerimeter =
+          nameLower.includes('chainlink') || nameLower.includes('skyline');
+        const mat = obj.material as MeshStandardMaterial | undefined;
+        const isEmissive = mat && 'emissive' in mat && mat.emissive && mat.emissiveIntensity > 0.5;
+        obj.castShadow = !isEmissive && !isHeavyPerimeter;
+        obj.receiveShadow = !isHeavyPerimeter;
+      }
+    });
+    this.courtObjects.arenaMount.clear();
+    this.courtObjects.arenaMount.add(clone);
+    this.courtObjects.fallbackInfra.visible = false;
+    this.arenaMounted = true;
+  }
+
+  private updateEnvironmentMap(palette: CourtPalette): void {
+    try {
+      const envScene = new Scene();
+      envScene.background = new Color(palette.skyBottom);
+      envScene.add(new AmbientLight(0xffffff, 1.35));
+
+      // Place stadium floodlight spheres overhead inside PMREM env so glossy floor & rims catch rich speculars.
+      const orbGeo = new SphereGeometry(1.6, 10, 8);
+      const keyOrbMat = new MeshBasicMaterial({ color: new Color(palette.keyLightColor) });
+      const rimOrbMat = new MeshBasicMaterial({ color: new Color(palette.rimLightColor) });
+      const spots: Array<[number, number, number, boolean]> = [
+        [-9, 9, -2, true],
+        [9, 9, -2, true],
+        [-9, 9, 13, false],
+        [9, 9, 13, false],
+        [0, 12, 4, true],
+      ];
+      for (const [x, y, z, warm] of spots) {
+        const m = new Mesh(orbGeo, warm ? keyOrbMat : rimOrbMat);
+        m.position.set(x, y, z);
+        envScene.add(m);
+      }
+
+      const pmrem = new PMREMGenerator(this.renderer);
+      const envRT = pmrem.fromScene(envScene, 0.04);
+      this.scene.environment = envRT.texture;
+      orbGeo.dispose();
+      keyOrbMat.dispose();
+      rimOrbMat.dispose();
+      pmrem.dispose();
+    } catch {
+      // Safe fallback if PMREM isn't supported.
+    }
   }
 
   private async warmup(): Promise<void> {
@@ -146,6 +223,10 @@ export class HardwoodRenderer {
 
   isHeroModelLoaded(): boolean {
     return this.heroAsset !== null;
+  }
+
+  isCourtArenaLoaded(): boolean {
+    return this.arenaMounted;
   }
 
   getBackend(): RendererBackendName {
@@ -172,12 +253,29 @@ export class HardwoodRenderer {
     }
   }
 
-  setCourtPalette(palette: CourtPalette): void {
+  setCourtPalette(palette: CourtPalette, courtId = this.currentCourtId): void {
+    this.currentCourtId = courtId;
     this.scene.remove(this.courtObjects.root);
     this.courtObjects.dispose();
     this.scene.background = new Color(palette.skyTop);
+    this.scene.fog = new FogExp2(palette.skyBottom, courtId === 'indoor_gym' ? 0.006 : 0.0095);
     this.courtObjects = createCourtScene(this.courtGeometry, palette, this.tuning);
     this.scene.add(this.courtObjects.root);
+    this.updateEnvironmentMap(palette);
+
+    const cached = this.courtArenaCache.get(courtId);
+    if (cached) {
+      this.mountArenaScene(cached);
+    } else {
+      this.arenaMounted = false;
+      void loadCourtGlb(`./assets/court_${courtId}.glb`).then((loaded) => {
+        if (!loaded) return;
+        this.courtArenaCache.set(courtId, loaded);
+        if (this.currentCourtId === courtId) {
+          this.mountArenaScene(loaded);
+        }
+      });
+    }
   }
 
   clearPlayers(): void {
@@ -300,17 +398,20 @@ export class HardwoodRenderer {
       meter.update(currP, dtSec);
     }
 
-    // 4. Update VFX & camera.
-    this.vfx.update(
-      currSnapshot,
-      {
-        x: this.courtObjects.ballMesh.position.x,
-        y: this.courtObjects.ballMesh.position.y,
-        z: this.courtObjects.ballMesh.position.z,
-      },
+    // 4. Update Verlet net, crowd, VFX & camera.
+    const ballWorldPosRef = {
+      x: this.courtObjects.ballMesh.position.x,
+      y: this.courtObjects.ballMesh.position.y,
+      z: this.courtObjects.ballMesh.position.z,
+    };
+    this.courtObjects.verletNet.update(
       dtSec,
-      this.reducedMotion
+      ballWorldPosRef,
+      currSnapshot.ball.velocity,
+      currSnapshot.rimShake
     );
+    this.crowd.update(currSnapshot, dtSec, this.reducedMotion);
+    this.vfx.update(currSnapshot, ballWorldPosRef, dtSec, this.reducedMotion);
     this.cameraDirector.update(
       dtSec,
       this.tuning.cameraDamping,
@@ -323,6 +424,7 @@ export class HardwoodRenderer {
   dispose(): void {
     window.removeEventListener('resize', this.handleResize);
     this.clearPlayers();
+    this.crowd.dispose();
     this.vfx.dispose();
     this.courtObjects.dispose();
     this.renderer.dispose();

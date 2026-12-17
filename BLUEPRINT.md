@@ -203,7 +203,7 @@ Directory layout:
 - **M2 Game flow and CPU**: Rulesets, check ball, 3 CPU difficulties, menus, pause, results. *(Done)*
 - **M3 Hero pipeline**: Master rig, core clips, ball IK, 1 body type + 1 skin. *(Done — 22,426-tri baked quad hero, 35 bones, 18 clips)*
 - **M4 Team play**: 2v2 and 3v3, passing, spacing AI, rebounds, gamepad hot-join. *(Done — 1,000-match multi-mode soak passing)*
-- **M5 Visual pass**: Court 1 with baked lighting, post stack, VFX, net, crowd, audio v1. *(Current Milestone)*
-- **M6 Skins and locker**: 3 body types, all cosmetic slots, color-ID masks, unlocks, saves, courts 2 & 3.
+- **M5 Visual pass**: Court 1 with baked lighting, post stack, VFX, net, crowd, audio v1. *(Done — Night Park arena GLB, Verlet net, instanced crowd, PMREM stadium reflections, music groove loop)*
+- **M6 Skins and locker**: 3 body types, all cosmetic slots, color-ID masks, unlocks, saves, courts 2 & 3. *(Current Milestone)*
 - **M7 Ladder and polish**: Ladder mode, tutorial prompts, accessibility, quality tiers, audio pass, bug bash.
 - **M8 Optional**: Online play (WebRTC), touch controls, full-court mode, shareable replays.

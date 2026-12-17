@@ -30,6 +30,7 @@ declare global {
       ready: boolean;
       backend: RendererBackendName;
       isHeroModelLoaded: () => boolean;
+      isCourtArenaLoaded: () => boolean;
       getScreen: () => ScreenId;
       startMatch: (setupOverride?: Partial<MatchSetupState>) => void;
       startSixHeroShowcase: () => void;
@@ -128,7 +129,7 @@ async function bootstrap(): Promise<void> {
   const audio = new AudioEngine();
   const applySettings = () => {
     const s = settingsStore.get();
-    audio.setVolumes(s.masterVolume, s.sfxVolume);
+    audio.setVolumes(s.masterVolume, s.sfxVolume, s.musicVolume);
     renderer.setAccessibility(s.reducedMotion, s.colorblindMeter);
   };
   applySettings();
@@ -163,7 +164,7 @@ async function bootstrap(): Promise<void> {
     renderer.clearPlayers();
 
     const courtDef = courtsData.courts.find((c) => c.id === setup.courtId) ?? defaultCourt;
-    renderer.setCourtPalette(courtDef.palette as CourtPalette);
+    renderer.setCourtPalette(courtDef.palette as CourtPalette, courtDef.id);
     renderer.setFollowPlayers(true);
 
     activeConfig = buildMatchConfigFromSetup(setup);
@@ -353,6 +354,7 @@ async function bootstrap(): Promise<void> {
     ready: true,
     backend: renderer.getBackend(),
     isHeroModelLoaded: () => renderer.isHeroModelLoaded(),
+    isCourtArenaLoaded: () => renderer.isCourtArenaLoaded(),
     getScreen: () => menu.getScreen(),
     startMatch: (override) => {
       const base = menu.getSetup();

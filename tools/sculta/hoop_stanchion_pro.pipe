@@ -1,0 +1,26 @@
+# HARDWOOD M5 Pro Hydraulic Hoop Stanchion & Shot Clock Housing (Sculta-Pipe, Z-up, meters)
+units("m")
+
+# Heavy chamfered concrete/steel base behind baseline
+base_plate = box(0.96, 1.18, 0.14) | align_z0(0) | mat("stanchion_steel", color=(0.08, 0.09, 0.12), metallic=0.82, roughness=0.38)
+pad_lower = box(0.46, 0.56, 1.92) | align_z0(0.14) | move(0, 0.14, 0) | mat("pad_midnight", color=(0.09, 0.15, 0.28), metallic=0.05, roughness=0.68)
+pad_trim = box(0.48, 0.58, 0.08) | align_z0(1.94) | move(0, 0.14, 0) | mat("trim_orange", color=(0.88, 0.32, 0.12), metallic=0.15, roughness=0.45)
+
+# Main inclined hydraulic column & gusset struts reaching toward backboard rear
+mast_core = box(0.24, 0.24, 3.44) | align_z0(0.14) | move(0, 0.14, 0) | mat("stanchion_steel", color=(0.08, 0.09, 0.12), metallic=0.82, roughness=0.38)
+boom_main = box(0.20, 2.02, 0.20) | move(0, 1.06, 3.44) | mat("stanchion_steel", color=(0.08, 0.09, 0.12), metallic=0.82, roughness=0.38)
+brace_l = box(0.07, 1.15, 0.07) | move(-0.36, 1.48, 3.44) | mat("stanchion_steel", color=(0.08, 0.09, 0.12), metallic=0.82, roughness=0.38)
+brace_r = box(0.07, 1.15, 0.07) | move(0.36, 1.48, 3.44) | mat("stanchion_steel", color=(0.08, 0.09, 0.12), metallic=0.82, roughness=0.38)
+
+# Backboard outer structural frame + 24s Shot Clock housing above board
+frame_top = box(1.89, 0.065, 0.04) | move(0, 2.04, 3.99) | mat("frame_alu", color=(0.68, 0.72, 0.78), metallic=0.85, roughness=0.25)
+frame_bot = box(1.89, 0.065, 0.04) | move(0, 2.04, 2.88) | mat("frame_alu", color=(0.68, 0.72, 0.78), metallic=0.85, roughness=0.25)
+frame_l = box(0.04, 0.065, 1.11) | move(-0.925, 2.04, 3.435) | mat("frame_alu", color=(0.68, 0.72, 0.78), metallic=0.85, roughness=0.25)
+frame_r = box(0.04, 0.065, 1.11) | move(0.925, 2.04, 3.435) | mat("frame_alu", color=(0.68, 0.72, 0.78), metallic=0.85, roughness=0.25)
+
+clock_mount = box(0.09, 0.09, 0.34) | move(0, 2.02, 4.16) | mat("stanchion_steel", color=(0.08, 0.09, 0.12), metallic=0.82, roughness=0.38)
+clock_box = box(0.56, 0.18, 0.32) | move(0, 2.04, 4.44) | mat("stanchion_steel", color=(0.08, 0.09, 0.12), metallic=0.82, roughness=0.38)
+clock_face = box(0.46, 0.02, 0.22) | move(0, 2.13, 4.44) | mat("led_amber", color=(1.0, 0.42, 0.10), metallic=0.0, roughness=0.2)
+
+hoop_stanchion_pro = base_plate | add(pad_lower) | add(pad_trim) | add(mast_core) | add(boom_main) | add(brace_l) | add(brace_r) | add(frame_top) | add(frame_bot) | add(frame_l) | add(frame_r) | add(clock_mount) | add(clock_box) | add(clock_face)
+hoop_stanchion_pro
