@@ -72,6 +72,7 @@ const ONE_SHOT_CLIPS = new Set([
   'dunk_slam',
   'steal_swipe',
   'block_jump',
+  'rebound_jump',
 ]);
 
 /**
@@ -292,46 +293,42 @@ export class HeroPlayerRig {
 
     if (hairDef.style === 'afro') {
       const afro = new Mesh(new SphereGeometry(0.118, 12, 10), hairMat);
-      afro.position.set(0.012, 0.145, 0);
+      afro.position.set(0.012, 0.183, 0);
       this.hairGroup.add(afro);
     } else if (hairDef.style === 'hightop') {
       const top = new Mesh(new CylinderGeometry(0.088, 0.082, 0.095, 10), hairMat);
-      top.position.set(0.008, 0.19, 0);
+      top.position.set(0.008, 0.228, 0);
       this.hairGroup.add(top);
     } else if (hairDef.style === 'mohawk') {
       for (let i = 0; i < 4; i += 1) {
         const spike = new Mesh(new CapsuleGeometry(0.024, 0.045, 4, 6), hairMat);
-        spike.position.set(-0.02 + i * 0.038, 0.185 - i * 0.014, 0);
+        spike.position.set(-0.02 + i * 0.038, 0.223 - i * 0.014, 0);
         this.hairGroup.add(spike);
       }
     } else if (hairDef.style === 'locs') {
       const bun = new Mesh(new SphereGeometry(0.06, 8, 8), hairMat);
-      bun.position.set(0.095, 0.14, 0);
+      bun.position.set(0.095, 0.178, 0);
       this.hairGroup.add(bun);
       for (let i = -2; i <= 2; i += 1) {
         const loc = new Mesh(new CapsuleGeometry(0.015, 0.075, 4, 6), hairMat);
-        loc.position.set(0.095, 0.07, i * 0.026);
+        loc.position.set(0.095, 0.108, i * 0.026);
         loc.rotation.z = -0.35;
         this.hairGroup.add(loc);
       }
     } else if (hairDef.style === 'braids') {
       for (let i = -2; i <= 2; i += 1) {
         const row = new Mesh(new CapsuleGeometry(0.016, 0.11, 4, 6), hairMat);
-        row.position.set(0.03, 0.165, i * 0.028);
+        row.position.set(0.03, 0.203, i * 0.028);
         row.rotation.z = Math.PI * 0.45;
         this.hairGroup.add(row);
       }
     } else if (hairDef.style === 'buzz') {
       const cap = new Mesh(new SphereGeometry(0.096, 10, 8), hairMat);
-      cap.position.set(0.008, 0.12, 0);
+      cap.position.set(0.008, 0.158, 0);
       cap.scale.set(1.0, 0.72, 0.96);
       this.hairGroup.add(cap);
-    } else {
-      // Clean Taper Fade cap
-      const cap = new Mesh(new CylinderGeometry(0.088, 0.095, 0.045, 10), hairMat);
-      cap.position.set(0.01, 0.168, 0);
-      this.hairGroup.add(cap);
     }
+    // Default 'taper_fade' uses the sculpted + baked barbershop fade directly on HeroBody.
 
     // 3. Accessories & Compression Sleeves
     this.clearGroup(this.accessoryGroup);
@@ -347,11 +344,11 @@ export class HeroPlayerRig {
 
     if (accId === 'headband') {
       const band = new Mesh(
-        new TorusGeometry(0.098, 0.016, 8, 18),
+        new TorusGeometry(0.100, 0.015, 8, 18),
         new MeshStandardMaterial({ color: accColor, roughness: 0.75 })
       );
       band.rotation.x = Math.PI * 0.5;
-      band.position.set(0.005, 0.145, 0);
+      band.position.set(0.004, 0.183, 0);
       this.accessoryGroup.add(band);
     } else if (accId === 'tinted_shades') {
       const lensMat = new MeshStandardMaterial({
@@ -360,7 +357,7 @@ export class HeroPlayerRig {
         metalness: 0.75,
       });
       const visor = new Mesh(new BoxGeometry(0.025, 0.036, 0.145), lensMat);
-      visor.position.set(-0.092, 0.118, 0);
+      visor.position.set(-0.094, 0.154, 0);
       this.accessoryGroup.add(visor);
     } else if (accId === 'arm_sleeve_r') {
       const sleeve = new Mesh(
@@ -402,8 +399,9 @@ export class HeroPlayerRig {
       case 'steal_swipe':
         return 'steal_swipe';
       case 'block_jump':
-      case 'rebound_jump':
         return 'block_jump';
+      case 'rebound_jump':
+        return 'rebound_jump';
       case 'stumble':
         return 'stumble';
       case 'celebrate':
@@ -416,7 +414,7 @@ export class HeroPlayerRig {
           if (speed > 0.35) {
             return curr.dribbleHand === 'left' ? 'dribble_l' : 'dribble_r';
           }
-          return 'idle_ball';
+          return curr.dribbleHand === 'left' ? 'idle_dribble_l' : 'idle_dribble_r';
         }
         if (speed > 5.4) return 'sprint';
         if (speed > 0.35) return 'jog';
@@ -481,12 +479,35 @@ export class HeroPlayerRig {
     const desiredClip = this.selectClipName(curr);
     this.playClip(desiredClip, 0.11);
 
-    // Scale locomotion playback speed smoothly by movement speed.
+    // Phase-lock dribbles & shot gather to simulation phase; match jump/locomotion playback speed.
     const activeAction = this.actions.get(this.currentClipName);
-    if (activeAction && (this.currentClipName === 'jog' || this.currentClipName === 'sprint')) {
-      activeAction.timeScale = Math.max(0.75, Math.min(1.5, speed / 4.2));
-    } else if (activeAction) {
-      activeAction.timeScale = 1.0;
+    if (activeAction) {
+      const clipDur = activeAction.getClip().duration;
+      if (
+        this.currentClipName === 'idle_dribble_r' ||
+        this.currentClipName === 'idle_dribble_l' ||
+        this.currentClipName === 'dribble_r' ||
+        this.currentClipName === 'dribble_l'
+      ) {
+        let dp = curr.dribblePhase - prev.dribblePhase;
+        if (dp < -0.5) dp += 1;
+        if (dp > 0.5) dp -= 1;
+        const dPhase = (((prev.dribblePhase + dp * alpha) % 1) + 1) % 1;
+        activeAction.timeScale = 0;
+        activeAction.time = dPhase * clipDur;
+      } else if (this.currentClipName === 'shoot_gather' && curr.shotMeterProgress !== null) {
+        activeAction.timeScale = 0;
+        activeAction.time = Math.max(0, Math.min(0.999, curr.shotMeterProgress)) * clipDur;
+      } else if (this.currentClipName === 'shoot_release') {
+        const expected = curr.lastShotType === 'dunk' ? 0.48 : 0.42;
+        activeAction.timeScale = clipDur / expected;
+      } else if (this.currentClipName === 'block_jump' || this.currentClipName === 'rebound_jump') {
+        activeAction.timeScale = clipDur / 0.52;
+      } else if (this.currentClipName === 'jog' || this.currentClipName === 'sprint') {
+        activeAction.timeScale = Math.max(0.75, Math.min(1.5, speed / 4.2));
+      } else {
+        activeAction.timeScale = 1.0;
+      }
     }
 
     this.mixer.update(Math.min(0.05, Math.max(0, dtSec)));

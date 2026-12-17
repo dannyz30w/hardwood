@@ -209,22 +209,23 @@ export function solveShotArc(
   const targetPos: Vec3 = { x: rim.x, y: rim.y, z: rim.z };
   let willHitRimFirst = false;
 
+  const boardZ = getBackboardFrontZ(geom);
+  const ballRadius = 0.12;
   if (outcome === 'miss') {
     willHitRimFirst = true;
     const missRoll = rng.next();
     if (missRoll < 0.72) {
-      // Rim-lip rattle offset around the 0.2285 m rim ring.
+      // Rim-lip rattle offset around the rim ring, never wedging behind the rim bracket.
       const angle = rng.range(0, Math.PI * 2);
-      const offsetR = geom.rimRadius * rng.range(0.86, 1.08);
+      const offsetR = geom.rimRadius * rng.range(0.88, 1.08);
       targetPos.x = Math.cos(angle) * offsetR;
-      targetPos.z = Math.sin(angle) * offsetR;
-      targetPos.y = rim.y + rng.range(0.02, 0.09);
+      targetPos.z = Math.max(boardZ + ballRadius + 0.045, Math.sin(angle) * offsetR);
+      targetPos.y = rim.y + rng.range(0.11, 0.17);
     } else {
-      // Off the backboard miss.
-      const boardZ = getBackboardFrontZ(geom);
+      // Off the backboard miss with clear sphere offset in front of glass.
       targetPos.x = rng.range(-0.42, 0.42);
-      targetPos.y = rim.y + rng.range(0.22, 0.55);
-      targetPos.z = boardZ + 0.12;
+      targetPos.y = rim.y + rng.range(0.24, 0.56);
+      targetPos.z = boardZ + ballRadius + 0.04;
     }
   } else if (shotType === 'dunk') {
     targetPos.y = rim.y + 0.08;

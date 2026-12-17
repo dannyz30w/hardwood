@@ -485,7 +485,8 @@ export class HardwoodRenderer {
       const prevP = prevSnapshot.players.find((p) => p.slotId === currP.slotId) ?? currP;
       if (rig instanceof HeroPlayerRig) {
         rig.update(prevP, currP, t, dtSec, currSnapshot.simTimeSec, ballWorldPos);
-        // Attach ball cleanly to shooter's hand grip bone during held/gather states!
+        // Attach ball cleanly to shooter's hand grip bone during held/gather states,
+        // and sync palm XZ + apex clamp during active dribbling.
         if (
           currP.hasBall &&
           (currSnapshot.ball.state === 'Held' || currP.actionState === 'shoot_gather')
@@ -493,6 +494,23 @@ export class HardwoodRenderer {
           const grip = rig.getBallGripWorldPos(currP.dribbleHand);
           if (grip) {
             this.courtObjects.ballMesh.position.set(grip.x, grip.y, grip.z);
+          }
+        } else if (currP.hasBall && currSnapshot.ball.state === 'Dribble') {
+          const grip = rig.getBallGripWorldPos(currP.dribbleHand);
+          if (grip) {
+            const bounceWave = Math.abs(Math.sin(currP.dribblePhase * Math.PI));
+            const blend = 0.55 + 0.40 * bounceWave;
+            const bx =
+              this.courtObjects.ballMesh.position.x +
+              (grip.x - this.courtObjects.ballMesh.position.x) * blend;
+            const bz =
+              this.courtObjects.ballMesh.position.z +
+              (grip.z - this.courtObjects.ballMesh.position.z) * blend;
+            const by = Math.max(
+              0.12,
+              Math.min(this.courtObjects.ballMesh.position.y, grip.y - 0.105)
+            );
+            this.courtObjects.ballMesh.position.set(bx, by, bz);
           }
         }
       } else {

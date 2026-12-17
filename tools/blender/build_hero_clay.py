@@ -23,21 +23,20 @@ def make_clay_material(name):
     nodes = mat.node_tree.nodes
     links = mat.node_tree.links
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
-    bsdf.inputs["Roughness"].default_value = 0.62
+    bsdf.inputs["Roughness"].default_value = 0.56
     bsdf.inputs["Metallic"].default_value = 0.0
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.32
+        bsdf.inputs["Specular IOR Level"].default_value = 0.36
 
-    # Subtle Ambient Occlusion node mixed into clay Base Color so sculpted creases read clearly
     ao = nodes.new(type="ShaderNodeAmbientOcclusion")
-    ao.samples = 16
-    ao.inputs["Distance"].default_value = 0.16
-    ao.inputs["Color"].default_value = (0.62, 0.62, 0.63, 1.0)
+    ao.samples = 8
+    ao.inputs["Distance"].default_value = 0.14
+    ao.inputs["Color"].default_value = (0.66, 0.66, 0.68, 1.0)
 
     ramp = nodes.new(type="ShaderNodeMix")
     ramp.data_type = 'RGBA'
-    ramp.inputs["A"].default_value = (0.34, 0.34, 0.36, 1.0)
-    ramp.inputs["B"].default_value = (0.64, 0.64, 0.65, 1.0)
+    ramp.inputs["A"].default_value = (0.30, 0.30, 0.33, 1.0)
+    ramp.inputs["B"].default_value = (0.68, 0.68, 0.70, 1.0)
     links.new(ao.outputs["AO"], ramp.inputs["Factor"])
     links.new(ramp.outputs["Result"], bsdf.inputs["Base Color"])
     return mat
@@ -70,7 +69,17 @@ def add_loft_tube(bm, rings, cap_bottom=True, cap_top=True):
     return vert_rings
 
 
-def anatomical_torso_ring(z, cy, rx, ry, n=24, chest_relief=0.0, trap_shoulder=0.0):
+def anatomical_torso_ring(
+    z,
+    cy,
+    rx,
+    ry,
+    n=24,
+    pec_shelf=0.0,
+    ab_relief=0.0,
+    lat_wing=0.0,
+    scm_neck=0.0,
+):
     pts = []
     for i in range(n):
         a = (i / n) * math.pi * 2.0
@@ -78,22 +87,37 @@ def anatomical_torso_ring(z, cy, rx, ry, n=24, chest_relief=0.0, trap_shoulder=0
         sa = math.sin(a)
         lx = ca * rx
         ly = sa * ry
-        # Front (-Y, sa < 0): pecs & sternum groove
-        if sa < 0 and chest_relief > 0:
-            pec_bump = math.sin(min(1.0, abs(ca) * 1.45) * math.pi) * chest_relief
-            ly -= pec_bump * abs(sa)
-        # Back (+Y, sa > 0): spine furrow
-        if sa > 0 and chest_relief > 0:
-            spine_dip = max(0.0, 1.0 - abs(ca) * 3.5) * chest_relief * 0.55
-            ly -= spine_dip * sa
         lz = z
-        if trap_shoulder != 0 and abs(ca) > 0.35:
-            lz -= trap_shoulder * (abs(ca) - 0.35)
+
+        # Anterior (-Y, sa < 0): sculpted pectoral plates & sternum channel + rectus abdominis
+        if sa < 0:
+            if pec_shelf > 0:
+                pec_lobe = math.sin(min(1.0, abs(ca) * 1.38) * math.pi) * pec_shelf
+                sternum_cleft = max(0.0, 1.0 - abs(ca) * 7.5) * pec_shelf * 0.65
+                ly -= (pec_lobe - sternum_cleft) * abs(sa)
+            if ab_relief > 0 and abs(ca) < 0.55:
+                ab_col = math.sin(min(1.0, abs(ca) * 2.1) * math.pi) * ab_relief
+                linea_alba = max(0.0, 1.0 - abs(ca) * 8.0) * ab_relief * 0.55
+                ly -= (ab_col - linea_alba) * abs(sa)
+
+        # Posterior (+Y, sa > 0): erector spinae channel & shoulder blade scapulae relief
+        if sa > 0 and pec_shelf > 0:
+            spine_furrow = max(0.0, 1.0 - abs(ca) * 4.5) * pec_shelf * 0.62
+            ly -= spine_furrow * sa
+
+        # Latissimus wing flare
+        if lat_wing != 0 and 0.45 < abs(ca) < 0.96:
+            lx += math.copysign(lat_wing * (1.0 - abs(abs(ca) - 0.72) * 2.2), ca)
+
+        # Sternocleidomastoid / collarbone slope on neck
+        if scm_neck > 0 and sa < 0 and 0.12 < abs(ca) < 0.68:
+            ly -= scm_neck * abs(sa)
+
         pts.append((lx, cy + ly, lz))
     return pts
 
 
-def oriented_ring(center, axis_dir, ref_fwd, rx, ry, n=14, bicep_bulge=0.0):
+def oriented_ring(center, axis_dir, ref_fwd, rx, ry, n=10, bulge=0.0):
     fwd = Vector(axis_dir).normalized()
     right = (Vector(ref_fwd) - fwd * Vector(ref_fwd).dot(fwd)).normalized()
     up = fwd.cross(right).normalized()
@@ -103,202 +127,215 @@ def oriented_ring(center, axis_dir, ref_fwd, rx, ry, n=14, bicep_bulge=0.0):
         a = (i / n) * math.pi * 2.0
         ca = math.cos(a)
         sa = math.sin(a)
-        r_fwd = rx + (bicep_bulge if ca > 0 else 0.0)
-        p = c + right * (ca * r_fwd) + up * (sa * ry)
+        r_f = rx + (bulge if ca > 0 else bulge * 0.45 if ca < -0.2 else 0.0)
+        p = c + right * (ca * r_f) + up * (sa * ry)
         pts.append((p.x, p.y, p.z))
     return pts
 
 
 def build_arm_continuous(bm, side_sign):
     """
-    Continuous quad-flow arm embedded deeply into shoulder socket through wrist and palm,
-    plus 5 crisp fingers.
+    8-head athletic arm with full 3-head deltoid, bicep/tricep separation, tapered forearm,
+    sculpted palm, thumb, and 4 articulated 2-segment fingers.
     """
     s = side_sign
-    # Embed root inside upper torso shoulder (x = s * 0.145) so zero detached shoulder gap!
-    p0 = Vector((s * 0.145, 0.005, 1.455))
-    p_sh = Vector((s * 0.225, 0.000, 1.470))
-    p_el = Vector((s * 0.365, 0.012, 1.215))
-    p_wr = Vector((s * 0.495, -0.025, 0.965))
-    p_kn = Vector((s * 0.530, -0.032, 0.875))
+    p0 = Vector((s * 0.135, -0.004, 1.445))     # deep inside pectoral/ribcage
+    p_sh = Vector((s * 0.205, -0.004, 1.462))   # blended deltoid shoulder
+    p_el = Vector((s * 0.345, 0.014, 1.225))    # natural slight forward elbow
+    p_wr = Vector((s * 0.460, -0.030, 0.980))   # wrist
+    p_kn = Vector((s * 0.490, -0.046, 0.895))   # knuckles
 
     ref_fwd = Vector((0.0, -1.0, 0.0))
 
     def interp_arm(t):
-        if t < 0.15:
-            return p0.lerp(p_sh, t / 0.15), (p_sh - p0).normalized()
-        if t < 0.55:
-            u = (t - 0.15) / 0.40
+        if t < 0.16:
+            u = t / 0.16
+            return p0.lerp(p_sh, u), (p_sh - p0).normalized()
+        if t < 0.54:
+            u = (t - 0.16) / 0.38
             return p_sh.lerp(p_el, u), (p_el - p_sh).normalized()
-        if t < 0.88:
-            u = (t - 0.55) / 0.33
+        if t < 0.87:
+            u = (t - 0.54) / 0.33
             return p_el.lerp(p_wr, u), (p_wr - p_el).normalized()
-        u = (t - 0.88) / 0.12
+        u = (t - 0.87) / 0.13
         return p_wr.lerp(p_kn, u), (p_kn - p_wr).normalized()
 
     stations = [
-        (0.00, 0.088, 0.078, 0.000),  # inside torso shoulder joint
-        (0.14, 0.076, 0.072, 0.004),  # deltoid peak
-        (0.26, 0.062, 0.058, 0.008),  # deltoid insertion
-        (0.39, 0.056, 0.054, 0.010),  # bicep peak
-        (0.55, 0.046, 0.044, 0.000),  # elbow
-        (0.68, 0.050, 0.046, 0.004),  # upper forearm
-        (0.80, 0.037, 0.033, 0.000),  # lower forearm
-        (0.88, 0.031, 0.023, 0.000),  # wrist
-        (0.94, 0.043, 0.020, 0.000),  # mid palm
-        (1.00, 0.041, 0.015, 0.000),  # knuckles
+        (0.00, 0.088, 0.078, 0.000),  # inside ribcage/clavicle
+        (0.15, 0.078, 0.074, 0.006),  # deltoid cap
+        (0.28, 0.064, 0.061, 0.010),  # deltoid insertion
+        (0.41, 0.061, 0.058, 0.012),  # bicep/tricep peak
+        (0.54, 0.046, 0.045, 0.000),  # elbow joint
+        (0.67, 0.054, 0.049, 0.006),  # brachioradialis peak
+        (0.79, 0.040, 0.036, 0.000),  # mid forearm
+        (0.87, 0.033, 0.025, 0.000),  # crisp wrist
+        (0.94, 0.045, 0.021, 0.000),  # muscular palm
+        (1.00, 0.043, 0.016, 0.000),  # knuckle line
     ]
     rings = []
     for t, rx, ry, bulge in stations:
         pos, axis = interp_arm(t)
-        rings.append(oriented_ring(pos, axis, ref_fwd, rx, ry, n=12, bicep_bulge=bulge))
+        rings.append(oriented_ring(pos, axis, ref_fwd, rx, ry, n=10, bulge=bulge))
     add_loft_tube(bm, rings, cap_bottom=True, cap_top=True)
 
-    # 4 fingers (slight athletic curl inward)
-    inward = Vector((-s * 0.22, -0.15, -0.96)).normalized()
+    # 4 articulated fingers (2 segments each, slightly cupped forward)
+    inward1 = Vector((-s * 0.18, -0.22, -0.96)).normalized()
+    inward2 = Vector((-s * 0.34, -0.35, -0.87)).normalized()
     finger_specs = [
         (-0.026, 0.066, 0.0092),
-        (-0.008, 0.074, 0.0095),
-        (0.010, 0.068, 0.0090),
-        (0.026, 0.054, 0.0080),
+        (-0.008, 0.075, 0.0096),
+        (0.010, 0.069, 0.0090),
+        (0.026, 0.055, 0.0080),
     ]
     for y_off, f_len, f_rad in finger_specs:
-        base = p_kn + Vector((0.0, y_off, 0.008))
+        base = p_kn + Vector((0.0, y_off, 0.006))
+        mid = base + inward1 * (f_len * 0.54)
+        tip = mid + inward2 * (f_len * 0.46)
         f_rings = [
-            oriented_ring(base, inward, ref_fwd, f_rad, f_rad * 0.9, n=8),
-            oriented_ring(base + inward * (f_len * 0.55), inward, ref_fwd, f_rad * 0.9, f_rad * 0.85, n=8),
-            oriented_ring(base + inward * f_len + Vector((-s * 0.012, 0.0, 0.0)), inward, ref_fwd, f_rad * 0.72, f_rad * 0.7, n=8),
+            oriented_ring(base, inward1, ref_fwd, f_rad, f_rad * 0.9, n=6),
+            oriented_ring(mid, (inward1 + inward2).normalized(), ref_fwd, f_rad * 0.86, f_rad * 0.82, n=6),
+            oriented_ring(tip, inward2, ref_fwd, f_rad * 0.68, f_rad * 0.66, n=6),
         ]
         add_loft_tube(bm, f_rings, cap_bottom=True, cap_top=True)
 
-    # Thumb
-    thumb_base = p_wr.lerp(p_kn, 0.45) + Vector((-s * 0.01, -0.036, -0.005))
-    thumb_dir = Vector((-s * 0.14, -0.50, -0.85)).normalized()
+    # Articulated thumb
+    thumb_base = p_wr.lerp(p_kn, 0.44) + Vector((-s * 0.010, -0.036, -0.004))
+    tdir1 = Vector((-s * 0.14, -0.52, -0.84)).normalized()
+    tdir2 = Vector((-s * 0.25, -0.45, -0.85)).normalized()
+    t_mid = thumb_base + tdir1 * 0.034
+    t_tip = t_mid + tdir2 * 0.028
     t_rings = [
-        oriented_ring(thumb_base, thumb_dir, ref_fwd, 0.013, 0.012, n=8),
-        oriented_ring(thumb_base + thumb_dir * 0.034, thumb_dir, ref_fwd, 0.011, 0.010, n=8),
-        oriented_ring(thumb_base + thumb_dir * 0.060, thumb_dir, ref_fwd, 0.008, 0.008, n=8),
+        oriented_ring(thumb_base, tdir1, ref_fwd, 0.013, 0.012, n=6),
+        oriented_ring(t_mid, (tdir1 + tdir2).normalized(), ref_fwd, 0.010, 0.010, n=6),
+        oriented_ring(t_tip, tdir2, ref_fwd, 0.008, 0.007, n=6),
     ]
     add_loft_tube(bm, t_rings, cap_bottom=True, cap_top=True)
 
 
 def build_leg(bm, side_sign):
+    """
+    Powerful basketball quad, defined patella knee, diamond gastrocnemius calf,
+    crisp ankle, and ribbed crew sock cuff at z=0.30.
+    """
     s = side_sign
-    cx = s * 0.132
+    cx = s * 0.120
     stations = [
-        (0.96, 0.00, 0.00, 0.082, 0.088),  # deep inside pelvis/shorts (zero poke-through)
-        (0.76, 0.004 * s, -0.008, 0.078, 0.084),  # mid thigh inside shorts
-        (0.58, 0.008 * s, -0.010, 0.070, 0.072),  # above knee
-        (0.50, 0.008 * s, -0.012, 0.060, 0.063),  # kneecap
-        (0.39, 0.008 * s, 0.010, 0.067, 0.073),   # gastrocnemius calf
-        (0.28, 0.008 * s, 0.005, 0.054, 0.057),   # lower calf
-        (0.22, 0.008 * s, 0.002, 0.049, 0.050),   # sock ribbed top edge
-        (0.21, 0.008 * s, 0.002, 0.045, 0.046),   # sock ankle body
-        (0.11, 0.008 * s, 0.000, 0.042, 0.045),   # inside sneaker collar
+        (0.99, 0.000, 0.000, 0.070, 0.076, 0.000),   # pelvis hip joint strictly inside shorts
+        (0.79, 0.002 * s, -0.008, 0.072, 0.078, 0.005),  # upper quad strictly inside shorts
+        (0.62, 0.004 * s, -0.012, 0.068, 0.072, 0.005),  # lower quad / teardrop
+        (0.54, 0.005 * s, -0.014, 0.059, 0.062, 0.005),  # defined kneecap (exits cleanly below 0.555 shorts hem)
+        (0.45, 0.006 * s, 0.004, 0.063, 0.067, 0.000),   # upper calf transition
+        (0.36, 0.006 * s, 0.012, 0.067, 0.073, 0.000),   # diamond gastrocnemius peak
+        (0.302, 0.006 * s, 0.006, 0.054, 0.057, 0.000),  # bare leg entering sock
+        (0.296, 0.006 * s, 0.006, 0.059, 0.061, 0.000),  # crisp ribbed sock cuff lip
+        (0.22, 0.006 * s, 0.003, 0.049, 0.051, 0.000),   # ribbed sock shaft
+        (0.115, 0.006 * s, 0.000, 0.042, 0.044, 0.000),  # ankle cleanly inside sneaker collar
     ]
-    rings = [
-        anatomical_torso_ring(z, oy, rx, ry, n=16)
-        for z, ox, oy, rx, ry in stations
-    ]
-    # Shift rings to leg X
-    shifted = [[(p[0] + cx + stations[ri][1], p[1], p[2]) for p in r] for ri, r in enumerate(rings)]
-    add_loft_tube(bm, shifted, cap_bottom=True, cap_top=True)
+    rings = []
+    for z, ox, oy, rx, ry, q_relief in stations:
+        r = anatomical_torso_ring(z, oy, rx, ry, n=14, pec_shelf=q_relief)
+        rings.append([(p[0] + cx + ox, p[1], p[2]) for p in r])
+    add_loft_tube(bm, rings, cap_bottom=True, cap_top=True)
 
 
 def build_sculpted_head_and_hair(bm):
     """
-    Sculpted athletic head seamlessly overlapping neck, with clear brow, eye sockets,
-    nose bridge & nostrils, cheekbones, lips, jawline, ears, and tapered curly fade hair.
+    Heroic 8-head scale sculpted head (0.28 m tall) with crisp brow, deep sockets,
+    eyeball mounds, nasal bridge + nostril wings, cheekbones, sculpted upper/lower lips,
+    strong jaw/chin, layered ears, and crisp athletic low-fade hair profile.
     """
-    center = Vector((0.0, -0.012, 1.765))
+    center = Vector((0.0, -0.014, 1.788))
     ret = bmesh.ops.create_uvsphere(
         bm,
-        u_segments=32,
-        v_segments=22,
-        radius=0.116,
+        u_segments=28,
+        v_segments=18,
+        radius=0.122,
         matrix=Matrix.Translation(center),
     )
     for v in ret["verts"]:
         p = v.co - center
         p.x *= 0.84
-        p.y *= 1.02
-        p.z *= 1.19
+        p.y *= 1.04
+        p.z *= 1.21
 
-        # Jawline & chin taper (front -Y)
+        # Strong athletic jawline & chin taper
         if p.z < -0.005:
-            t = min(1.0, (-0.005 - p.z) / 0.125)
-            p.x *= 1.0 - 0.34 * (t ** 1.15)
+            t = min(1.0, (-0.005 - p.z) / 0.138)
+            p.x *= 1.0 - 0.33 * (t ** 1.12)
             if p.y > 0:
-                p.y *= 1.0 - 0.38 * t
-            # Defined jaw angle at sides
-            if 0.035 < abs(p.x) < 0.075 and -0.075 < p.z < -0.025:
-                p.y -= 0.008
-            # Chin prominence
-            if p.y < -0.035 and p.z < -0.075:
-                p.y -= 0.016 * (1.0 - min(1.0, abs(p.x) / 0.045))
+                p.y *= 1.0 - 0.42 * t
+            if 0.034 < abs(p.x) < 0.080 and -0.084 < p.z < -0.024:
+                p.y -= 0.011
+            if p.y < -0.032 and p.z < -0.078:
+                p.y -= 0.020 * (1.0 - min(1.0, abs(p.x) / 0.050))
 
-        # Brow ridge
-        if 0.002 < p.z < 0.035 and p.y < -0.045 and abs(p.x) < 0.068:
-            p.y -= 0.014 * (1.0 - abs(p.x) / 0.075)
+        # Defined athletic brow ridge
+        if 0.006 < p.z < 0.044 and p.y < -0.045 and abs(p.x) < 0.072:
+            p.y -= 0.021 * (1.0 - abs(p.x) / 0.076)
 
-        # Eye sockets
-        if -0.022 < p.z < 0.006 and p.y < -0.055 and 0.015 < abs(p.x) < 0.055:
-            eye_u = 1.0 - abs(abs(p.x) - 0.034) / 0.022
-            eye_v = 1.0 - abs(p.z + 0.008) / 0.016
-            p.y += 0.013 * max(0.0, eye_u) * max(0.0, eye_v)
+        # Deep orbital eye sockets + crisp eyelid/eyeball ridges
+        if -0.024 < p.z < 0.012 and p.y < -0.054 and 0.013 < abs(p.x) < 0.060:
+            eu = max(0.0, 1.0 - abs(abs(p.x) - 0.035) / 0.023)
+            ev = max(0.0, 1.0 - abs(p.z + 0.006) / 0.017)
+            p.y += 0.018 * eu * ev
+            if eu > 0.42 and ev > 0.35:
+                p.y -= 0.007 * (eu - 0.42)
 
-        # Sculpted nose bridge & tip
-        if -0.042 < p.z < 0.018 and p.y < -0.070 and abs(p.x) < 0.019:
-            nx = max(0.0, 1.0 - abs(p.x) / 0.019)
-            nz = max(0.0, 1.0 - abs(p.z + 0.016) / 0.034)
-            tip_boost = 1.35 if p.z < -0.016 else 0.9
-            p.y -= 0.026 * nx * nz * tip_boost
+        # Sculpted nose bridge, tip & nostrils
+        if -0.048 < p.z < 0.024 and p.y < -0.065 and abs(p.x) < 0.025:
+            nx = max(0.0, 1.0 - abs(p.x) / 0.022)
+            nz = max(0.0, 1.0 - abs(p.z + 0.016) / 0.038)
+            tip_boost = 1.48 if -0.040 < p.z < -0.012 else 0.96
+            p.y -= 0.034 * nx * nz * tip_boost
+            if -0.044 < p.z < -0.022 and 0.010 < abs(p.x) < 0.023:
+                p.y -= 0.010
 
-        # Cheekbones
-        if -0.042 < p.z < -0.010 and p.y < -0.045 and 0.032 < abs(p.x) < 0.074:
-            p.y -= 0.010
+        # Chiseled cheekbones
+        if -0.046 < p.z < -0.008 and p.y < -0.044 and 0.032 < abs(p.x) < 0.078:
+            p.y -= 0.013
 
-        # Upper & lower lips
-        if -0.072 < p.z < -0.044 and p.y < -0.065 and abs(p.x) < 0.030:
-            lx = max(0.0, 1.0 - abs(p.x) / 0.030)
-            lip_seam = abs(p.z + 0.058)
-            if lip_seam < 0.003:
-                p.y += 0.004 * lx
+        # Sculpted upper & lower lips with clear mouth groove
+        if -0.080 < p.z < -0.044 and p.y < -0.062 and abs(p.x) < 0.034:
+            lx = max(0.0, 1.0 - abs(p.x) / 0.034)
+            lip_seam = abs(p.z + 0.061)
+            if lip_seam < 0.0045:
+                p.y += 0.008 * lx
             else:
-                p.y -= 0.011 * lx
+                p.y -= 0.015 * lx
 
         v.co = p + center
 
-    # Ears
+    # Sculpted ears at realistic eye-nose level (z ~ 1.780)
     for s in (-1.0, 1.0):
-        e_center = Vector((s * 0.095, 0.006, 1.755))
+        e_center = Vector((s * 0.100, 0.008, 1.780))
         ear_ret = bmesh.ops.create_uvsphere(
-            bm, u_segments=12, v_segments=10, radius=0.026, matrix=Matrix.Translation(e_center)
+            bm, u_segments=10, v_segments=8, radius=0.028, matrix=Matrix.Translation(e_center)
         )
         for v in ear_ret["verts"]:
             lp = v.co - e_center
-            lp.x *= 0.38
+            lp.x *= 0.36
             lp.y *= 0.72
-            lp.z *= 1.28
+            lp.z *= 1.32
+            if abs(lp.z) < 0.015 and lp.y < 0.0:
+                lp.x -= s * 0.005
             v.co = lp + e_center
 
-    # Sculpted tapered athletic fade hair cap
-    h_center = Vector((0.0, 0.002, 1.808))
+    # Clean athletic tapered fade hair cap aligned to z = 1.788 head center
+    h_center = Vector((0.0, 0.000, 1.836))
     hair_ret = bmesh.ops.create_uvsphere(
-        bm, u_segments=28, v_segments=16, radius=0.112, matrix=Matrix.Translation(h_center)
+        bm, u_segments=24, v_segments=14, radius=0.116, matrix=Matrix.Translation(h_center)
     )
     for v in hair_ret["verts"]:
         hp = v.co - h_center
-        hp.x *= 0.87
-        hp.y *= 1.04
-        hp.z *= 1.08
-        # Crisp hairline forehead framing + temple taper
-        if hp.y < -0.045 and hp.z < 0.028:
-            hp.y += 0.024
+        hp.x *= 0.86
+        hp.y *= 1.05
+        hp.z *= 1.04
+        if hp.y < -0.042 and hp.z < 0.032:
+            hp.y += 0.026
         if hp.z < -0.018:
-            hp.z = -0.018 + (hp.z + 0.018) * 0.18
-        if hp.z > 0.012:
-            bump = math.sin(hp.x * 190.0) * math.cos(hp.y * 190.0) * 0.0055
+            hp.z = -0.018 + (hp.z + 0.018) * 0.20
+        if hp.z > 0.016:
+            bump = math.sin(hp.x * 240.0) * math.cos(hp.y * 240.0) * 0.0022
             hp += hp.normalized() * bump
         v.co = hp + h_center
 
@@ -306,21 +343,23 @@ def build_sculpted_head_and_hair(bm):
 def build_hero_body(mat_body):
     bm = bmesh.new()
 
-    # Continuous torso + broad athletic shoulders + crisp neck base
+    # Muscular V-taper torso + realistic broad traps + natural athletic neck tucked cleanly behind jaw
     torso_stations = [
-        (0.95, 0.000, 0.160, 0.120, 0.000, 0.000),  # pelvis
-        (1.06, 0.000, 0.152, 0.112, 0.004, 0.000),  # athletic taper waist
-        (1.19, -0.005, 0.178, 0.124, 0.010, 0.000), # ribs / abs
-        (1.34, -0.012, 0.214, 0.134, 0.024, 0.000), # broad pecs / lats
-        (1.46, -0.008, 0.224, 0.126, 0.016, 0.000), # broad clavicles / shoulder shelf
-        (1.52, -0.004, 0.155, 0.098, 0.004, 0.000), # upper shoulder / traps
-        (1.56, -0.004, 0.078, 0.076, 0.000, 0.000), # crisp neck root
-        (1.62, -0.006, 0.066, 0.068, 0.000, 0.000), # mid neck
-        (1.68, -0.008, 0.064, 0.068, 0.000, 0.000), # upper neck inside skull
+        (0.96, 0.000, 0.152, 0.112, 0.000, 0.000, 0.000, 0.000),  # pelvis inside waistband
+        (1.06, 0.000, 0.144, 0.104, 0.000, 0.006, 0.000, 0.000),  # trim athletic waist (V-taper base)
+        (1.20, -0.005, 0.164, 0.112, 0.004, 0.008, 0.010, 0.000), # abs / obliques / lower lats
+        (1.36, -0.010, 0.194, 0.122, 0.020, 0.000, 0.012, 0.000), # broad pecs / lat wings (fits cleanly inside jersey)
+        (1.48, -0.006, 0.194, 0.112, 0.010, 0.000, 0.004, 0.000), # clavicle / shoulder shelf cleanly inside jersey
+        (1.55, -0.003, 0.132, 0.090, 0.002, 0.000, 0.000, 0.000), # high sloped trapezius muscle
+        (1.585, 0.000, 0.070, 0.068, 0.000, 0.000, 0.000, 0.004), # neck root
+        (1.635, 0.008, 0.056, 0.058, 0.000, 0.000, 0.000, 0.004), # muscular mid neck tucked under jaw
+        (1.710, 0.024, 0.048, 0.052, 0.000, 0.000, 0.000, 0.000), # top neck hidden cleanly behind chin inside skull
     ]
     rings = [
-        anatomical_torso_ring(z, cy, rx, ry, n=24, chest_relief=cr, trap_shoulder=ts)
-        for z, cy, rx, ry, cr, ts in torso_stations
+        anatomical_torso_ring(
+            z, cy, rx, ry, n=24, pec_shelf=ps, ab_relief=ab, lat_wing=lw, scm_neck=scm
+        )
+        for z, cy, rx, ry, ps, ab, lw, scm in torso_stations
     ]
     add_loft_tube(bm, rings, cap_bottom=True, cap_top=True)
 
@@ -341,77 +380,87 @@ def build_hero_body(mat_body):
     for poly in obj.data.polygons:
         poly.use_smooth = True
 
+    # Build Subsurf-2 high-poly sculpt twin BEFORE applying Subsurf-1 on game mesh
+    hp_obj = obj.copy()
+    hp_obj.name = "HeroBody_HP"
+    hp_obj.data = obj.data.copy()
+    bpy.context.collection.objects.link(hp_obj)
+    sub_hp = hp_obj.modifiers.new("SubsurfHP", 'SUBSURF')
+    sub_hp.levels = 2
+    sub_hp.render_levels = 2
+    bpy.context.view_layer.objects.active = hp_obj
+    bpy.ops.object.modifier_apply(modifier=sub_hp.name)
+    hp_obj.hide_render = True
+
     sub = obj.modifiers.new("Subsurf", 'SUBSURF')
     sub.levels = 1
     sub.render_levels = 1
     bpy.context.view_layer.objects.active = obj
     bpy.ops.object.modifier_apply(modifier=sub.name)
-    return obj
+    return obj, hp_obj
 
 
 def build_hero_uniform(mat_uniform):
     """
-    Single-manifold sleeveless basketball jersey (smooth V-neck & armholes)
-    and single-manifold bifurcated basketball shorts (zero intersecting shells).
+    Tailored athletic V-neck basketball jersey (tight +7mm drape over V-taper torso,
+    tucked inside shorts waistband with zero belly gap or balloon bulge) +
+    single-manifold bifurcated basketball shorts with waistband drawstring & vertical folds.
     """
     bm = bmesh.new()
 
-    # 1. Sleeveless jersey: 7 smooth horizontal rings, V-neck & armhole scoops cleanly outside torso & waistband
+    # 1. Tailored Jersey: rolled inward bottom & top neck rims (clean thickness without Solidify doubling!)
     jersey_stations = [
-        (0.95, 0.000, 0.190, 0.142),
-        (1.06, 0.000, 0.176, 0.132),
-        (1.19, -0.005, 0.194, 0.140),
-        (1.31, -0.012, 0.226, 0.148),
-        (1.40, -0.010, 0.222, 0.144),
-        (1.47, -0.007, 0.208, 0.136),
-        (1.52, -0.005, 0.186, 0.126),
+        (0.97, 0.000, 0.156, 0.116),  # inner tucked edge inside waistband
+        (0.955, 0.000, 0.168, 0.125), # crisp bottom hem crease tucked at waistband
+        (1.06, 0.000, 0.160, 0.118),  # slim athletic waist drape!
+        (1.20, -0.005, 0.178, 0.125), # tapered ribs
+        (1.36, -0.010, 0.208, 0.136), # tailored chest wrap
+        (1.48, -0.006, 0.206, 0.126), # shoulder strap curve cleanly outside chest/shoulder
+        (1.545, -0.004, 0.164, 0.110),# collar rib rim outer
+        (1.540, -0.004, 0.150, 0.100),# collar inner tuck (zero floating shell edge)
     ]
     rings = []
-    n_j = 32
+    n_j = 28
     for ri, (z, cy, rx, ry) in enumerate(jersey_stations):
         pts = []
-        top_w = max(0.0, (ri - 3) / 3.0)
+        top_w = max(0.0, (ri - 4) / 3.0)
         for i in range(n_j):
             a = (i / n_j) * math.pi * 2.0
             ca = math.cos(a)
             sa = math.sin(a)
-            fold = 0.003 * math.sin(a * 6.0) if z < 1.25 else 0.0
+            fold = 0.0025 * math.sin(a * 7.0) if 0.96 < z < 1.28 else 0.0
             lz = z
             if top_w > 0.0:
-                # Smooth cosine armhole dip under arms (|ca| > 0.58)
-                if abs(ca) > 0.58:
-                    arm_t = (abs(ca) - 0.58) / 0.42
-                    lz -= 0.145 * top_w * (0.5 - 0.5 * math.cos(arm_t * math.pi))
-                # Smooth V-neck dip at front chest (sa < -0.20)
-                if sa < -0.20 and abs(ca) < 0.58:
-                    neck_t = 1.0 - abs(ca) / 0.58
-                    lz -= 0.135 * top_w * (neck_t ** 1.3)
-                # Gentle U-neck dip at back (sa > 0.20)
-                if sa > 0.20 and abs(ca) < 0.54:
-                    back_t = 1.0 - abs(ca) / 0.54
-                    lz -= 0.085 * top_w * (back_t ** 1.5)
+                if abs(ca) > 0.62:
+                    arm_t = (abs(ca) - 0.62) / 0.38
+                    lz -= 0.135 * top_w * (0.5 - 0.5 * math.cos(arm_t * math.pi))
+                if sa < -0.15 and abs(ca) < 0.62:
+                    neck_t = 1.0 - abs(ca) / 0.62
+                    lz -= 0.105 * top_w * (neck_t ** 1.35)
+                if sa > 0.15 and abs(ca) < 0.56:
+                    back_t = 1.0 - abs(ca) / 0.56
+                    lz -= 0.068 * top_w * (back_t ** 1.50)
             pts.append((ca * (rx + fold), cy + sa * (ry + fold), lz))
         rings.append(pts)
     add_loft_tube(bm, rings, cap_bottom=False, cap_top=False)
 
-    # 2. Single-manifold bifurcated basketball shorts:
-    # Build waist ring (24 verts: 12 on -X side, 12 on +X side), loft down to hip z=0.84,
-    # then split into left and right 12-vert leg loops plus a clean center crotch bridge!
+    # 2. Single-manifold bifurcated basketball shorts with ribbed waistband + hem tuck
     n_s = 24
     waist_specs = [
-        (1.01, 0.175, 0.128),  # top waistband
-        (0.95, 0.184, 0.134),  # bottom waistband
-        (0.86, 0.204, 0.142),  # hip / seat
-        (0.79, 0.210, 0.142),  # crotch split level
+        (1.035, 0.158, 0.116), # waistband inner tuck
+        (1.040, 0.172, 0.128), # waistband top rib
+        (0.965, 0.176, 0.130), # waistband bottom seam
+        (0.875, 0.194, 0.136), # tailored hip cleanly outside slim thigh
+        (0.795, 0.198, 0.136), # crotch split level
     ]
     hip_rings = []
     for z, rx, ry in waist_specs:
         v_ring = []
         for i in range(n_s):
-            # Start angle at +Y (90 deg) going CCW so i=0 is center back, i=12 is center front!
             a = math.pi * 0.5 + (i / n_s) * math.pi * 2.0
-            lx = math.cos(a) * rx
-            ly = math.sin(a) * ry
+            rib = 0.002 if 0.96 <= z <= 1.04 and (i % 2 == 0) else 0.0
+            lx = math.cos(a) * (rx + rib)
+            ly = math.sin(a) * (ry + rib)
             v_ring.append(bm.verts.new(Vector((lx, ly, z))))
         hip_rings.append(v_ring)
 
@@ -422,29 +471,29 @@ def build_hero_uniform(mat_uniform):
             ni = (i + 1) % n_s
             bm.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
 
-    # Split hip_rings[-1] at i=0 (back center) and i=12 (front center):
-    # Left leg (+X? Wait: a=pi/2 + i*2pi/24 => i=0 is (0, +ry) back, i=6 is (-rx, 0), i=12 is (0, -ry) front, i=18 is (+rx, 0))
     split_ring = hip_rings[-1]
-    # Insert 2 central crotch verts at z = 0.77 bridging front (i=12) and back (i=0)
     c_back = split_ring[0]
     c_front = split_ring[12]
-    c_mid_b = bm.verts.new(Vector((0.0, 0.045, 0.77)))
-    c_mid_f = bm.verts.new(Vector((0.0, -0.045, 0.77)))
+    c_mid_b = bm.verts.new(Vector((0.0, 0.044, 0.775)))
+    c_mid_f = bm.verts.new(Vector((0.0, -0.044, 0.775)))
     bm.faces.new((c_back, c_mid_b, c_mid_f, c_front))
 
-    # Build left (-X: indices 0..12 + inner crotch c_mid_f, c_mid_b) and right (+X: 12..23, 0 + inner crotch) leg sleeves
     left_top = [split_ring[i] for i in range(0, 13)] + [c_mid_f, c_mid_b]
     right_top = [split_ring[i] for i in range(12, 24)] + [split_ring[0], c_mid_b, c_mid_f]
 
     def extrude_shorts_leg(top_loop, side_sign):
         prev_loop = top_loop
-        cx = side_sign * 0.115
-        # Derive exact azimuth angle of every vertex in top_loop relative to leg center (cx, 0)
+        cx = side_sign * 0.112
         angles = [math.atan2(v.co.y, v.co.x - cx) for v in top_loop]
-        for z, rx, ry in [(0.71, 0.105, 0.122), (0.63, 0.104, 0.116), (0.56, 0.100, 0.110)]:
+        for z, rx, ry in [
+            (0.71, 0.096, 0.116),
+            (0.62, 0.095, 0.111),
+            (0.555, 0.092, 0.105),
+            (0.562, 0.082, 0.094),  # inward tucked clean hem thickness
+        ]:
             new_loop = []
             for a in angles:
-                fold = 0.003 * math.sin(a * 5.0 + side_sign)
+                fold = 0.003 * math.sin(a * 6.0 + side_sign) if z > 0.56 else 0.0
                 px = cx + math.cos(a) * (rx + fold)
                 py = math.sin(a) * (ry + fold)
                 new_loop.append(bm.verts.new(Vector((px, py, z))))
@@ -457,6 +506,16 @@ def build_hero_uniform(mat_uniform):
     extrude_shorts_leg(left_top, -1.0)
     extrude_shorts_leg(right_top, 1.0)
 
+    # Physical tied drawstring at front waistband center (-Y)
+    for cord_s in (-1.0, 1.0):
+        c_pts = [
+            Vector((cord_s * 0.010, -0.129, 1.002)),
+            Vector((cord_s * 0.016, -0.140, 0.968)),
+            Vector((cord_s * 0.020, -0.142, 0.928)),
+        ]
+        c_rings = [oriented_ring(p, (0, 0, -1), (0, -1, 0), 0.0045, 0.0045, n=6) for p in c_pts]
+        add_loft_tube(bm, c_rings, cap_bottom=True, cap_top=True)
+
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new("HeroUniformMesh")
     bm.to_mesh(mesh)
@@ -468,26 +527,40 @@ def build_hero_uniform(mat_uniform):
     for poly in obj.data.polygons:
         poly.use_smooth = True
 
-    solid = obj.modifiers.new("Solidify", 'SOLIDIFY')
-    solid.thickness = 0.006
-    solid.offset = 1.0
+    hp_obj = obj.copy()
+    hp_obj.name = "HeroUniform_HP"
+    hp_obj.data = obj.data.copy()
+    bpy.context.collection.objects.link(hp_obj)
+    sub_hp = hp_obj.modifiers.new("SubsurfHP", 'SUBSURF')
+    sub_hp.levels = 2
+    sub_hp.render_levels = 2
+    bpy.context.view_layer.objects.active = hp_obj
+    bpy.ops.object.modifier_apply(modifier=sub_hp.name)
+    hp_obj.hide_render = True
+
+    sub = obj.modifiers.new("Subsurf", 'SUBSURF')
+    sub.levels = 1
+    sub.render_levels = 1
     bpy.context.view_layer.objects.active = obj
-    bpy.ops.object.modifier_apply(modifier=solid.name)
-    return obj
+    bpy.ops.object.modifier_apply(modifier=sub.name)
+    return obj, hp_obj
 
 
 def build_hero_shoes(mat_shoes):
+    """
+    Detailed modern high-top basketball sneakers with flared midsole lip, padded ankle collar,
+    sculpted toe box, raised tongue, and physical crisscross lace bars.
+    """
     bm = bmesh.new()
     for s in (-1.0, 1.0):
-        cx = s * 0.140
-        # Sculpted modern high-top basketball sneaker with defined midsole lip, tongue & collar
+        cx = s * 0.126
         shoe_slices = [
-            (0.088, 0.000, 0.135, 0.042),   # heel counter + collar
-            (0.042, 0.000, 0.152, 0.050),   # high-top ankle + tongue
-            (-0.022, 0.000, 0.118, 0.054),  # laced vamp
-            (-0.095, 0.000, 0.072, 0.056),  # forefoot
-            (-0.155, 0.003, 0.048, 0.046),  # toe box
-            (-0.184, 0.012, 0.030, 0.024),  # toe tip
+            (0.082, 0.000, 0.145, 0.044),   # heel counter + padded collar
+            (0.036, 0.000, 0.162, 0.050),   # high-top ankle + tall tongue
+            (-0.024, 0.000, 0.124, 0.054),  # laced eyestay vamp
+            (-0.095, 0.000, 0.075, 0.056),  # forefoot
+            (-0.156, 0.003, 0.050, 0.046),  # sculpted toe box
+            (-0.186, 0.012, 0.032, 0.024),  # rounded toe tip
         ]
         rings = []
         for yc, zb, zt, rx in shoe_slices:
@@ -498,14 +571,23 @@ def build_hero_shoes(mat_shoes):
                 a = (i / 14) * math.pi * 2.0
                 lx = math.cos(a) * rx
                 lz = mid_z + math.sin(a) * rz
-                # Subtle midsole flare ridge near z = 0.024
-                if 0.016 < lz < 0.034:
-                    lx *= 1.06
+                if 0.016 < lz < 0.036:
+                    lx *= 1.07
                 if lz < zb + 0.016:
-                    lz = zb + max(0.0, (lz - zb) * 0.16)
+                    lz = zb + max(0.0, (lz - zb) * 0.14)
                 pts.append((cx + lx, yc, lz))
             rings.append(pts)
         add_loft_tube(bm, rings, cap_bottom=True, cap_top=True)
+
+        # 4 physical shoelace bars across upper vamp
+        for ly, lz in [(-0.075, 0.084), (-0.048, 0.102), (-0.022, 0.120), (0.005, 0.134)]:
+            pL = Vector((cx - 0.024, ly, lz))
+            pR = Vector((cx + 0.024, ly, lz))
+            l_rings = [
+                oriented_ring(pL, (1, 0, 0), (0, -1, 0), 0.0042, 0.0042, n=6),
+                oriented_ring(pR, (1, 0, 0), (0, -1, 0), 0.0042, 0.0042, n=6),
+            ]
+            add_loft_tube(bm, l_rings, cap_bottom=True, cap_top=True)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new("HeroShoesMesh")
@@ -518,12 +600,23 @@ def build_hero_shoes(mat_shoes):
     for poly in obj.data.polygons:
         poly.use_smooth = True
 
+    hp_obj = obj.copy()
+    hp_obj.name = "HeroShoes_HP"
+    hp_obj.data = obj.data.copy()
+    bpy.context.collection.objects.link(hp_obj)
+    sub_hp = hp_obj.modifiers.new("SubsurfHP", 'SUBSURF')
+    sub_hp.levels = 2
+    sub_hp.render_levels = 2
+    bpy.context.view_layer.objects.active = hp_obj
+    bpy.ops.object.modifier_apply(modifier=sub_hp.name)
+    hp_obj.hide_render = True
+
     sub = obj.modifiers.new("Subsurf", 'SUBSURF')
     sub.levels = 1
     sub.render_levels = 1
     bpy.context.view_layer.objects.active = obj
     bpy.ops.object.modifier_apply(modifier=sub.name)
-    return obj
+    return obj, hp_obj
 
 
 def unwrap_combined_uv(objs):
@@ -563,12 +656,11 @@ def setup_clay_lighting_and_render():
     bg.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
     bg.inputs["Strength"].default_value = 0.55
 
-    # Balanced soft top-front key + gentle fill so anatomical muscles & face planes read crisply
     light_specs = [
-        (1.6, -4.5, 3.8, 3.6),   # soft top-front-right key
-        (-2.8, -3.5, 2.2, 1.8),  # front-left fill
-        (0.0, 4.5, 3.2, 2.2),    # back fill
-        (0.0, 0.0, -3.0, 0.9),   # under bounce
+        (1.6, -4.5, 3.8, 3.6),
+        (-2.8, -3.5, 2.2, 1.8),
+        (0.0, 4.5, 3.2, 2.2),
+        (0.0, 0.0, -3.0, 0.9),
     ]
     for idx, (x, y, z, energy) in enumerate(light_specs):
         ld = bpy.data.lights.new(name=f"ClayLight_{idx}", type='AREA')
@@ -624,8 +716,8 @@ def render_13_angles(out_dir):
     bpy.context.collection.objects.link(cam_obj)
     bpy.context.scene.camera = cam_obj
 
-    body_center = Vector((0.0, 0.0, 1.01))
-    head_center = Vector((0.0, -0.01, 1.76))
+    body_center = Vector((0.0, 0.0, 1.00))
+    head_center = Vector((0.0, -0.014, 1.788))
 
     def orbit_pos(center, azim_deg, elev_deg=0.0, dist=4.0):
         az = math.radians(azim_deg)
@@ -702,9 +794,9 @@ def main():
     mat_uniform = make_clay_material("Mat_Hero_Uniform")
     mat_shoes = make_clay_material("Mat_Hero_Shoes")
 
-    body = build_hero_body(mat_body)
-    uniform = build_hero_uniform(mat_uniform)
-    shoes = build_hero_shoes(mat_shoes)
+    body, body_hp = build_hero_body(mat_body)
+    uniform, uniform_hp = build_hero_uniform(mat_uniform)
+    shoes, shoes_hp = build_hero_shoes(mat_shoes)
 
     objs = [body, uniform, shoes]
     unwrap_combined_uv(objs)
@@ -715,6 +807,9 @@ def main():
         total_tris += tris
         print(f"HERO MESH {o.name}: verts={len(o.data.vertices)}, polys={len(o.data.polygons)}, tris={tris}")
     print(f"TOTAL HERO TRIS: {total_tris}")
+    for o in (body_hp, uniform_hp, shoes_hp):
+        hp_tris = sum(max(1, len(p.vertices) - 2) for p in o.data.polygons)
+        print(f"HIGH-POLY SCULPT {o.name}: tris={hp_tris}")
 
     setup_clay_lighting_and_render()
 

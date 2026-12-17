@@ -68,11 +68,23 @@ export class BallPhysicsWorld implements IBallPhysics {
       const rz = Math.sin(angle) * geom.rimRadius;
       const segDesc = RAPIER.ColliderDesc.ball(geom.rimTubeRadius)
         .setTranslation(rx, geom.rimHeight, rz)
-        .setRestitution(0.58)
-        .setFriction(0.35);
+        .setRestitution(0.64)
+        .setFriction(0.16);
       const col = this.world.createCollider(segDesc, rimBody);
       this.rimHandles.add(col.handle);
     }
+
+    // Slanted anti-wedge bracket bridging the back rim to backboard front so balls never lodge in the pocket.
+    const backRimZ = -geom.rimRadius;
+    const bracketGap = Math.max(0.05, backRimZ - boardFrontZ);
+    const tiltHalf = 0.28; // ~32 deg downhill slope toward +Z (front of rim)
+    const bracketDesc = RAPIER.ColliderDesc.cuboid(0.085, 0.028, bracketGap * 0.65)
+      .setTranslation(0, geom.rimHeight + 0.015, (boardFrontZ + backRimZ) * 0.5)
+      .setRotation({ x: Math.sin(tiltHalf), y: 0, z: 0, w: Math.cos(tiltHalf) })
+      .setRestitution(0.62)
+      .setFriction(0.10);
+    const bracketCol = this.world.createCollider(bracketDesc, rimBody);
+    this.rimHandles.add(bracketCol.handle);
 
     // Dynamic basketball body with continuous collision detection.
     const ballDesc = RAPIER.RigidBodyDesc.dynamic()

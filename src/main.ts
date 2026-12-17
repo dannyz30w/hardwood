@@ -283,9 +283,18 @@ async function bootstrap(): Promise<void> {
       ],
     };
     sim = new Simulation(activeConfig, tuning, physics);
-    prevSnapshot = sim.getSnapshot();
-    currSnapshot = sim.getSnapshot();
-    paused = true; // Keep showcase character posed cleanly on hardwood during Locker browsing
+    const rawSnap = sim.getSnapshot();
+    currSnapshot = {
+      ...rawSnap,
+      players: rawSnap.players.map((p) => ({
+        ...p,
+        hasBall: false,
+        actionState: 'idle',
+        facingYaw: Math.PI,
+      })),
+    };
+    prevSnapshot = currSnapshot;
+    paused = true; // Keep showcase character posed cleanly in relaxed idle facing Locker camera
     hud.setVisible(false);
   };
 

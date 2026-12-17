@@ -8,6 +8,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 ATLAS_SIZE = 2048
+BAKE_SIZE = 1024
 
 
 def load_image_rgb(path):
@@ -33,6 +34,32 @@ def load_eroded_mask(path, radius=3):
             shifted = np.roll(np.roll(binary, dy, axis=0), dx, axis=1)
             eroded &= shifted
     return eroded.astype(np.float32)
+
+
+def compute_mask_bbox(binary_mask):
+    """Returns normalized (u0, u1, v0, v1) bounding box of True pixels in (H, W) array."""
+    ys, xs = np.where(binary_mask)
+    if len(xs) == 0:
+        return (0.0, 1.0, 0.0, 1.0)
+    h, w = binary_mask.shape
+    return (
+        float(xs.min()) / max(1, w - 1),
+        float(xs.max()) / max(1, w - 1),
+        float(ys.min()) / max(1, h - 1),
+        float(ys.max()) / max(1, h - 1),
+    )
+
+
+def remap_bbox_uv(u, v, src_box, dst_box):
+    """Affinely remaps normalized (u, v) from clay silhouette bbox into painted image bbox."""
+    su0, su1, sv0, sv1 = src_box
+    du0, du1, dv0, dv1 = dst_box
+    u_norm = (u - su0) / max(1e-4, su1 - su0)
+    v_norm = (v - sv0) / max(1e-4, sv1 - sv0)
+    return (
+        np.clip(du0 + u_norm * (du1 - du0), 0.0, 1.0),
+        np.clip(dv0 + v_norm * (dv1 - dv0), 0.0, 1.0),
+    )
 
 
 def bilinear_sample(img, u, v):
@@ -90,7 +117,6 @@ def rasterize_geometry_buffers(objs):
         world_mat = obj.matrix_world
         nrm_mat = world_mat.to_3x3().inverted().transposed()
 
-        # Precompute vertex world positions and vertex normals
         v_pos = np.array([(world_mat @ v.co)[:] for v in mesh.vertices], dtype=np.float32)
         v_nrm = np.array([(nrm_mat @ v.normal).normalized()[:] for v in mesh.vertices], dtype=np.float32)
 
@@ -99,7 +125,6 @@ def rasterize_geometry_buffers(objs):
             n_verts = len(loops)
             if n_verts < 3:
                 continue
-            # Fan triangulate polygons (quads -> 2 tris)
             l0 = loops[0]
             v0_idx = mesh.loops[l0].vertex_index
             uv0 = uv_layer[l0].uv
@@ -179,6 +204,113 @@ def dilate_atlas(atlas, valid_mask, iterations=14):
     return out
 
 
+def bake_hp_normal_and_ao(out_dir):
+    """
+    Bakes 1024x1024 tangent-space Normal map and Ambient Occlusion map from
+    Subsurf-2 `_HP` sculpts onto game meshes via Blender Cycles.
+    """
+    pairs = [
+        ("HeroBody_HP", "HeroBody"),
+        ("HeroUniform_HP", "HeroUniform"),
+        ("HeroShoes_HP", "HeroShoes"),
+    ]
+    hp_objs = [bpy.data.objects.get(hp_n) for hp_n, _ in pairs]
+    lp_objs = [bpy.data.objects.get(lp_n) for _, lp_n in pairs]
+    if not all(hp_objs) or not all(lp_objs):
+        print("Warning: _HP objects missing; skipping normal/AO bake")
+        return None, None
+
+    for hp in hp_objs:
+        hp.hide_render = False
+        hp.hide_viewport = False
+
+    # Reuse existing HP bakes when unchanged so rapid projection refinements stay fast
+    normal_path = os.path.join(out_dir, "hero_normal_1k.png")
+    ao_path = os.path.join(out_dir, "hero_ao_1k.png")
+    if os.path.exists(normal_path) and os.path.exists(ao_path):
+        normal_img = bpy.data.images.load(normal_path, check_existing=False)
+        normal_img.name = "HeroNormal1K"
+        normal_img.colorspace_settings.name = 'Non-Color'
+        normal_img.pack()
+        for hp in hp_objs:
+            bpy.data.objects.remove(hp, do_unlink=True)
+        print("Reusing existing 1K Normal & AO bakes from disk")
+        return normal_img, ao_path
+
+    scene = bpy.context.scene
+    scene.render.engine = 'CYCLES'
+    scene.cycles.device = 'CPU'
+    scene.cycles.use_denoising = False
+    scene.render.bake.use_selected_to_active = True
+    scene.render.bake.cage_extrusion = 0.035
+    scene.render.bake.max_ray_distance = 0.08
+    scene.render.bake.margin = 12
+
+    normal_img = bpy.data.images.new("HeroNormal1K", width=BAKE_SIZE, height=BAKE_SIZE, alpha=False)
+    normal_img.colorspace_settings.name = 'Non-Color'
+    normal_img.generated_color = (0.5, 0.5, 1.0, 1.0)
+
+    ao_img = bpy.data.images.new("HeroAO1K", width=BAKE_SIZE, height=BAKE_SIZE, alpha=False)
+    ao_img.colorspace_settings.name = 'Non-Color'
+    ao_img.generated_color = (1.0, 1.0, 1.0, 1.0)
+
+    # Create temporary active bake target image nodes on all game materials
+    bake_nodes = []
+    for lp in lp_objs:
+        mat = lp.data.materials[0]
+        nt = mat.node_tree
+        node = nt.nodes.new(type="ShaderNodeTexImage")
+        node.name = "__BakeTarget"
+        nt.nodes.active = node
+        bake_nodes.append((nt, node))
+
+    # 1. Bake Tangent Normal Map
+    for _, node in bake_nodes:
+        node.image = normal_img
+    scene.cycles.samples = 1
+    for idx, (hp, lp) in enumerate(zip(hp_objs, lp_objs)):
+        bpy.ops.object.select_all(action='DESELECT')
+        hp.select_set(True)
+        lp.select_set(True)
+        bpy.context.view_layer.objects.active = lp
+        scene.render.bake.use_clear = (idx == 0)
+        bpy.ops.object.bake(type='NORMAL')
+        print(f"Baked NORMAL {hp.name} -> {lp.name}")
+
+    normal_path = os.path.join(out_dir, "hero_normal_1k.png")
+    normal_img.filepath_raw = normal_path
+    normal_img.file_format = 'PNG'
+    normal_img.save()
+    normal_img.pack()
+
+    # 2. Bake Ambient Occlusion Map
+    for _, node in bake_nodes:
+        node.image = ao_img
+    scene.cycles.samples = 8
+    for idx, (hp, lp) in enumerate(zip(hp_objs, lp_objs)):
+        bpy.ops.object.select_all(action='DESELECT')
+        hp.select_set(True)
+        lp.select_set(True)
+        bpy.context.view_layer.objects.active = lp
+        scene.render.bake.use_clear = (idx == 0)
+        bpy.ops.object.bake(type='AO')
+        print(f"Baked AO {hp.name} -> {lp.name}")
+
+    ao_path = os.path.join(out_dir, "hero_ao_1k.png")
+    ao_img.filepath_raw = ao_path
+    ao_img.file_format = 'PNG'
+    ao_img.save()
+
+    for nt, node in bake_nodes:
+        nt.nodes.remove(node)
+
+    # Remove HP objects now that maps are baked
+    for hp in hp_objs:
+        bpy.data.objects.remove(hp, do_unlink=True)
+
+    return normal_img, ao_path
+
+
 def render_baked_preview(objs, out_path):
     scene = bpy.context.scene
     for eng in ("BLENDER_EEVEE", "CYCLES"):
@@ -198,7 +330,6 @@ def render_baked_preview(objs, out_path):
     bg.inputs["Color"].default_value = (0.07, 0.09, 0.14, 1.0)
     bg.inputs["Strength"].default_value = 0.9
 
-    # Warm key + cool rim studio lights
     for o in list(bpy.data.objects):
         if o.type == 'LIGHT':
             bpy.data.objects.remove(o, do_unlink=True)
@@ -213,11 +344,10 @@ def render_baked_preview(objs, out_path):
         lo.location = loc
         lo.rotation_euler = (Vector((0, 0, 1.05)) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
 
-    add_light((2.8, -3.5, 3.2), (1.0, 0.92, 0.82), 320.0)
+    add_light((2.8, -3.5, 3.2), (1.0, 0.92, 0.82), 340.0)
     add_light((-3.0, 2.5, 2.8), (0.65, 0.82, 1.0), 220.0)
-    add_light((0.0, -3.0, 1.2), (1.0, 1.0, 1.0), 110.0)
+    add_light((0.0, -3.0, 1.2), (1.0, 1.0, 1.0), 120.0)
 
-    # Duplicate character into 3 turnaround clones (front, 3/4, back) side by side
     cam_data = bpy.data.cameras.new("PreviewCam")
     cam_data.lens = 42.0
     cam_obj = bpy.data.objects.new("PreviewCam", cam_data)
@@ -275,7 +405,6 @@ def main():
     n_texels = len(valid_y)
     print(f"Covered UV texels: {n_texels} / {ATLAS_SIZE * ATLAS_SIZE}")
 
-    # Load painted images and create exact symmetric mirrors for missing opposite 3/4 views
     painted_cache = {}
     for fname in os.listdir(paint_dir):
         stem = os.path.splitext(fname)[0]
@@ -299,7 +428,19 @@ def main():
 
         img = painted_cache[name]
         mask_path = os.path.join(mask_dir, f"{name}.png")
-        mask = load_eroded_mask(mask_path, radius=4)
+        mask = load_eroded_mask(mask_path, radius=3)
+
+        # Compute v2 clay mask bbox vs painted foreground bbox (+ eroded painted mask to prevent white halos)
+        clay_box = compute_mask_bbox(mask > 0.5)
+        paint_fg = (img[:, :, 0] < 0.94) | (img[:, :, 1] < 0.94) | (img[:, :, 2] < 0.94)
+        paint_box = compute_mask_bbox(paint_fg)
+        paint_eroded = paint_fg.copy()
+        for dy in range(-5, 6):
+            for dx in range(-5, 6):
+                if dx == 0 and dy == 0:
+                    continue
+                paint_eroded &= np.roll(np.roll(paint_fg, dy, axis=0), dx, axis=1)
+        paint_mask = paint_eroded.astype(np.float32)
 
         loc = np.array(cam["location"], dtype=np.float32)
         right = np.array(cam["right"], dtype=np.float32)
@@ -320,28 +461,35 @@ def main():
             & (v_cam < 0.995)
         )
 
-        # Restrict head close-ups to ears/sides/hairline; let pixel-locked 01_front/05/06 paint eyes, nose & lips
-        if cam["is_head_closeup"]:
-            cand &= (pts[:, 2] > 1.54)
-            cand &= ~((np.abs(pts[:, 0]) < 0.055) & (pts[:, 1] < -0.045))
+        # Keep front face painted by 01_front; let consistent full-body views wrap smoothly around sides/crown
+        if name in ("12_head_right_34", "13_head_left_34"):
+            continue
+        if name != "01_front":
+            cand &= ~((pts[:, 2] > 1.65) & (np.abs(pts[:, 0]) < 0.072) & (pts[:, 1] < -0.025))
         if name in ("07_back_right_34", "08_back_left_34"):
-            cand &= (pts[:, 2] < 1.58)
-        # Prevent arm-in-profile ghosting onto shorts/torso from side orthographic views (3/4 views cover shorts sides cleanly)
+            cand &= ~((pts[:, 2] > 1.65) & (np.abs(pts[:, 0]) < 0.085) & (pts[:, 1] < 0.0))
+        if name == "01_front":
+            # Smooth coverage across cheekbones & neck
+            cand = (
+                (ndotl > 0.16)
+                & (u_cam > 0.005)
+                & (u_cam < 0.995)
+                & (v_cam > 0.005)
+                & (v_cam < 0.995)
+            )
         if name in ("03_right", "04_left"):
-            cand &= ~((tags == 1) & (pts[:, 2] > 0.65) & (pts[:, 2] < 1.35))
-            cand &= ~((tags == 0) & (np.abs(pts[:, 0]) < 0.23) & (pts[:, 2] > 0.65) & (pts[:, 2] < 1.55))
+            cand &= ~((tags == 1) & (pts[:, 2] > 0.65) & (pts[:, 2] < 1.38))
+            cand &= ~((tags == 0) & (np.abs(pts[:, 0]) < 0.21) & (pts[:, 2] > 0.65) & (pts[:, 2] < 1.56))
 
         cand_idx = np.where(cand)[0]
         if len(cand_idx) == 0:
             continue
 
-        # Sample eroded clay silhouette mask
         m_vals = bilinear_sample(mask, u_cam[cand_idx], v_cam[cand_idx])
         cand_idx = cand_idx[m_vals > 0.5]
         if len(cand_idx) == 0:
             continue
 
-        # Occlusion raycast check via BVHTree
         ray_offset = fwd * 5.0
         vis_keep = np.zeros(len(cand_idx), dtype=bool)
         for ii, ti in enumerate(cand_idx):
@@ -356,12 +504,34 @@ def main():
         if len(vis_idx) == 0:
             continue
 
-        rgb = bilinear_sample(img, u_cam[vis_idx], v_cam[vis_idx])
-        # Guard against pure white background bleed on non-uniform/non-sock pixels
-        is_skin_or_hair = (tags[vis_idx] == 0) & (pts[vis_idx, 2] > 0.25)
-        bg_bleed = is_skin_or_hair & (rgb[:, 0] > 0.94) & (rgb[:, 1] > 0.94) & (rgb[:, 2] > 0.94)
-        vis_idx = vis_idx[~bg_bleed]
-        rgb = rgb[~bg_bleed]
+        u_s, v_s = remap_bbox_uv(u_cam[vis_idx], v_cam[vis_idx], clay_box, paint_box)
+        if name == "01_front":
+            # Blend smoothly toward unstretched centered U near face/torso core so facial features never stretch
+            core_w = np.clip(1.0 - (np.abs(pts[vis_idx, 0]) - 0.14) / 0.12, 0.0, 1.0)
+            u_center = np.clip(0.5 + (u_cam[vis_idx] - 0.5) * 1.01, 0.0, 1.0)
+            u_s = u_s * (1.0 - core_w) + u_center * core_w
+
+        # Filter out painted white/jersey bleed on skin & reject skin tones bleeding onto white jersey collar/straps
+        pm_vals = bilinear_sample(paint_mask, u_s, v_s)
+        rgb = bilinear_sample(img, u_s, v_s)
+
+        is_eye_region = (
+            (np.abs(pts[vis_idx, 0]) < 0.058)
+            & (pts[vis_idx, 1] < -0.050)
+            & (pts[vis_idx, 2] > 1.77)
+            & (pts[vis_idx, 2] < 1.84)
+        )
+        is_body_skin = (tags[vis_idx] == 0) & (pts[vis_idx, 2] > 0.31) & (pts[vis_idx, 2] <= 1.62)
+        is_head_skin = (tags[vis_idx] == 0) & (pts[vis_idx, 2] > 1.62) & (pts[vis_idx, 2] < 1.84) & ~is_eye_region
+        luma = 0.299 * rgb[:, 0] + 0.587 * rgb[:, 1] + 0.114 * rgb[:, 2]
+        is_warm_skin = (rgb[:, 0] > rgb[:, 1] + 0.03) & (rgb[:, 1] > rgb[:, 2] + 0.02) & (rgb[:, 0] < 0.78)
+        is_white_hair_bleed = (tags[vis_idx] == 0) & (pts[vis_idx, 2] >= 1.84) & ((pm_vals < 0.5) | (luma > 0.62))
+        is_bad_body_skin = is_body_skin & ((pm_vals < 0.5) | ~is_warm_skin)
+        is_bad_head_skin = is_head_skin & ((pm_vals < 0.5) | (luma > 0.68) | (rgb[:, 2] > rgb[:, 0] + 0.02))
+        is_skin_on_jersey = (tags[vis_idx] == 1) & (luma < 0.74) & (rgb[:, 2] <= rgb[:, 0] + 0.03) & (rgb[:, 0] < 0.70)
+        reject = is_white_hair_bleed | is_bad_body_skin | is_bad_head_skin | is_skin_on_jersey
+        vis_idx = vis_idx[~reject]
+        rgb = rgb[~reject]
         if len(vis_idx) == 0:
             continue
 
@@ -369,33 +539,31 @@ def main():
         if cam["is_head_closeup"]:
             w *= 1.2
         elif name == "01_front":
-            w *= 3.0
+            w *= 3.5
         elif name == "02_back":
-            w *= 1.6
+            w *= 1.8
 
         color_acc[vis_idx] += rgb * w[:, None]
         weight_acc[vis_idx] += w
         print(f"Projected {name}: {len(vis_idx)} visible texels")
 
-    # Resolve colors + clean zone fallbacks for any occluded/underside texels
     resolved = np.zeros((n_texels, 3), dtype=np.float32)
     hit = weight_acc > 1e-6
     resolved[hit] = color_acc[hit] / weight_acc[hit, None]
 
     miss = ~hit
     if np.any(miss):
-        # Hair crown fallback
-        miss_hair = miss & (tags == 0) & (pts[:, 2] > 1.80)
-        miss_sock = miss & (tags == 0) & (pts[:, 2] <= 0.23)
+        miss_hair = miss & (tags == 0) & (pts[:, 2] > 1.84)
+        miss_sock = miss & (tags == 0) & (pts[:, 2] <= 0.30)
         miss_skin = miss & (tags == 0) & ~miss_hair & ~miss_sock
         miss_unif = miss & (tags == 1)
         miss_sole = miss & (tags == 2) & (pts[:, 2] <= 0.024)
         miss_shoe = miss & (tags == 2) & (pts[:, 2] > 0.024)
 
         resolved[miss_hair] = np.array([0.13, 0.09, 0.07], dtype=np.float32)
-        resolved[miss_sock] = np.array([0.90, 0.90, 0.91], dtype=np.float32)
-        resolved[miss_skin] = np.array([0.50, 0.29, 0.18], dtype=np.float32)
-        resolved[miss_unif] = np.array([0.91, 0.90, 0.88], dtype=np.float32)
+        resolved[miss_sock] = np.array([0.91, 0.91, 0.92], dtype=np.float32)
+        resolved[miss_skin] = np.array([0.52, 0.30, 0.19], dtype=np.float32)
+        resolved[miss_unif] = np.array([0.92, 0.91, 0.89], dtype=np.float32)
         resolved[miss_sole] = np.array([0.74, 0.58, 0.34], dtype=np.float32)
         resolved[miss_shoe] = np.array([0.15, 0.30, 0.65], dtype=np.float32)
         print(f"Fallback filled {int(np.sum(miss))} underside/crevice texels")
@@ -403,6 +571,24 @@ def main():
     atlas_rgb = np.zeros((ATLAS_SIZE, ATLAS_SIZE, 3), dtype=np.float32)
     atlas_rgb[valid_y, valid_x] = np.clip(resolved, 0.0, 1.0)
     atlas_rgb = dilate_atlas(atlas_rgb, cov_buf, iterations=14)
+
+    # Bake 1K high-poly Tangent Normal + AO maps BEFORE saving final albedo atlas
+    normal_img, ao_path = bake_hp_normal_and_ao(out_dir)
+    if ao_path and os.path.exists(ao_path):
+        ao_full = load_image_rgb(ao_path)[:, :, 0]
+        if ao_full.shape[0] != ATLAS_SIZE:
+            gy, gx = np.meshgrid(
+                np.linspace(0, 1, ATLAS_SIZE, dtype=np.float32),
+                np.linspace(0, 1, ATLAS_SIZE, dtype=np.float32),
+                indexing='ij',
+            )
+            ao_sampled = bilinear_sample(ao_full, gx, gy)
+        else:
+            ao_sampled = ao_full
+        # Gently fold micro-crease AO (0.80..1.00) into baked albedo for crisp muscle/cloth definition
+        ao_factor = (0.80 + 0.20 * np.clip(ao_sampled, 0.0, 1.0))[:, :, None]
+        atlas_rgb[valid_y, valid_x] = np.clip(atlas_rgb[valid_y, valid_x] * ao_factor[valid_y, valid_x], 0.0, 1.0)
+        atlas_rgb = dilate_atlas(atlas_rgb, cov_buf, iterations=6)
 
     atlas_rgba = np.concatenate(
         [atlas_rgb, np.ones((ATLAS_SIZE, ATLAS_SIZE, 1), dtype=np.float32)],
@@ -417,8 +603,7 @@ def main():
     out_img.pack()
     print(f"Saved 2K baked atlas to {albedo_path}")
 
-    # Wire packed 2K texture into PBR materials
-    rough_map = {"Mat_Hero_Body": 0.52, "Mat_Hero_Uniform": 0.78, "Mat_Hero_Shoes": 0.38}
+    rough_map = {"Mat_Hero_Body": 0.48, "Mat_Hero_Uniform": 0.78, "Mat_Hero_Shoes": 0.40}
     for mat_name, rough in rough_map.items():
         mat = bpy.data.materials.get(mat_name)
         if not mat:
@@ -433,6 +618,14 @@ def main():
         nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = rough
         bsdf.inputs["Metallic"].default_value = 0.0
+
+        if normal_img is not None:
+            ntex = nt.nodes.new(type="ShaderNodeTexImage")
+            ntex.image = normal_img
+            nmap = nt.nodes.new(type="ShaderNodeNormalMap")
+            nmap.inputs["Strength"].default_value = 0.80
+            nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+            nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
 
     tex_blend = os.path.join(out_dir, "hero_textured.blend")
     bpy.ops.wm.save_as_mainfile(filepath=tex_blend)

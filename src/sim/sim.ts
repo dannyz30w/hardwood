@@ -1,7 +1,7 @@
 import archetypesData from '../data/archetypes.json';
 import { FIXED_DT } from '../core/loop';
 import { SeededRng } from '../core/rng';
-import { clampToCourt, distanceToRim2D, getRimCenter, isThreePointLocation } from './court';
+import { clampToCourt, distanceToRim2D, getBackboardFrontZ, getRimCenter, isThreePointLocation } from './court';
 import { applyPlayerLocomotion, classifyDribbleMove, resolveSoftCollisions } from './movement';
 import { checkPassInterception, findPassTarget, solvePassArc } from './passing';
 import { checkRulesetWinner, computeShotPoints, getCheckBallPositions, hasClearedArc, resolveRuleset } from './rules';
@@ -51,6 +51,7 @@ interface InternalPlayer extends PlayerSnapshot {
   moveDirX: number;
   moveDirZ: number;
   fireTimerSec: number;
+  jumpStartY: number;
   jumpPeakY: number;
   jumpTotalSec: number;
   passHoldSec: number;
@@ -124,6 +125,8 @@ export class Simulation {
   private lastPasserTeam: TeamId | null = null;
   private lastPassCatchTick = -9999;
   private freeBallGraceSec = 0;
+  private rimStuckSec = 0;
+  private freeHighBallSec = 0;
   private demoIdleTicks = 0;
   private events: SimEvent[] = [];
 
@@ -173,6 +176,8 @@ export class Simulation {
     this.lastPasserTeam = null;
     this.lastPassCatchTick = -9999;
     this.freeBallGraceSec = 0;
+    this.rimStuckSec = 0;
+    this.freeHighBallSec = 0;
     this.demoIdleTicks = 0;
     this.events = [];
 
@@ -279,6 +284,7 @@ export class Simulation {
       moveDirX: 0,
       moveDirZ: 0,
       fireTimerSec: 0,
+      jumpStartY: 0,
       jumpPeakY: 0,
       jumpTotalSec: 0,
       passHoldSec: 0,
@@ -350,6 +356,8 @@ export class Simulation {
     this.activePass = null;
     this.lastPasserSlotId = null;
     this.lastPasserTeam = null;
+    this.rimStuckSec = 0;
+    this.freeHighBallSec = 0;
     this.bannerText = banner;
     this.positionForCheckBall(false);
     const handler = this.players.find((p) => p.team === offenseTeam) ?? this.players[0];
@@ -379,6 +387,8 @@ export class Simulation {
     this.ball.shooterSlotId = null;
     this.activeShot = null;
     this.activePass = null;
+    this.rimStuckSec = 0;
+    this.freeHighBallSec = 0;
     if (owner) {
       this.syncBallToHandler(owner);
     }
@@ -516,10 +526,23 @@ export class Simulation {
         p.passHoldSec = 0;
       }
 
-      // Advance vertical jump arc for blocks/rebounds/shots.
+      // Advance vertical jump arc for shots, blocks, and rebounds.
       if (p.jumpTotalSec > 0) {
-        const progress = 1 - Math.max(0, p.actionTimer) / p.jumpTotalSec;
-        p.jumpY = Math.max(0, Math.sin(Math.min(1, progress) * Math.PI) * p.jumpPeakY);
+        const u = 1 - Math.max(0, p.actionTimer) / p.jumpTotalSec;
+        if (p.actionState === 'shoot_release') {
+          if (u < 0.22) {
+            const rise = Math.sin((u / 0.22) * Math.PI * 0.5);
+            p.jumpY = p.jumpStartY + (p.jumpPeakY - p.jumpStartY) * rise;
+          } else {
+            const fallT = (u - 0.22) / 0.78;
+            p.jumpY = Math.max(0, p.jumpPeakY * (1 - fallT * fallT));
+          }
+        } else if (u < 0.12) {
+          p.jumpY = 0;
+        } else {
+          const airU = (u - 0.12) / 0.88;
+          p.jumpY = Math.max(0, Math.sin(Math.min(1, airU) * Math.PI) * p.jumpPeakY);
+        }
       } else {
         p.jumpY = 0;
       }
@@ -582,6 +605,7 @@ export class Simulation {
           if (p.actionTimer <= 0) {
             p.actionState = 'idle';
             p.jumpY = 0;
+            p.jumpStartY = 0;
             p.jumpPeakY = 0;
             p.jumpTotalSec = 0;
           }
@@ -594,6 +618,7 @@ export class Simulation {
           if (p.actionTimer <= 0) {
             p.actionState = 'idle';
             p.jumpY = 0;
+            p.jumpStartY = 0;
             p.jumpPeakY = 0;
             p.jumpTotalSec = 0;
           }
@@ -606,7 +631,20 @@ export class Simulation {
         p.shotHoldSec += dt;
         const progress = Math.min(1, p.shotHoldSec / Math.max(0.1, p.shotGatherDuration));
         p.shotMeterProgress = progress;
-        p.jumpY = Math.sin(Math.min(1, progress) * Math.PI * 0.5) * (p.shotSelectedType === 'dunk' ? 0.92 : 0.42);
+        const gatherPeak =
+          p.shotSelectedType === 'dunk'
+            ? 1.02
+            : p.shotSelectedType === 'layup' || p.shotSelectedType === 'floater'
+              ? 0.72
+              : p.shotSelectedType === 'set_shot'
+                ? 0.34
+                : 0.56;
+        if (progress < 0.30) {
+          p.jumpY = 0;
+        } else {
+          const riseU = (progress - 0.30) / 0.70;
+          p.jumpY = Math.sin(riseU * Math.PI * 0.5) * gatherPeak;
+        }
         p.velocity.x *= 0.88;
         p.velocity.z *= 0.88;
 
@@ -688,8 +726,16 @@ export class Simulation {
         continue;
       }
 
-      // --- OFF-BALL TEAMMATE COMMANDS (call for pass / cut) ---
+      // --- OFF-BALL TEAMMATE COMMANDS (call for pass / offensive rebound jump / cut) ---
       if (p.team === this.offenseTeam) {
+        if (cmd?.actionAPressed && (this.ball.state === 'Free' || this.ball.state === 'Shot')) {
+          p.actionState = 'rebound_jump';
+          p.actionTimer = this.tuning.blockDurationSec;
+          p.jumpTotalSec = this.tuning.blockDurationSec;
+          p.jumpStartY = 0;
+          p.jumpPeakY = Math.max(0.76, this.tuning.blockPeakHeight);
+          continue;
+        }
         if (cmd?.actionBPressed) {
           p.callingForPassTimerSec = 0.9;
           p.callingForPass = true;
@@ -987,9 +1033,22 @@ export class Simulation {
     shooter.lastContest = contest;
     shooter.lastShotType = shooter.shotSelectedType;
     shooter.actionState = 'shoot_release';
-    shooter.actionTimer = 0.28;
+    const releaseDur = shooter.shotSelectedType === 'dunk' ? 0.48 : 0.42;
+    const minReleaseY =
+      shooter.shotSelectedType === 'dunk'
+        ? 0.85
+        : shooter.shotSelectedType === 'set_shot'
+          ? 0.28
+          : 0.48;
+    shooter.actionTimer = releaseDur;
+    shooter.jumpTotalSec = releaseDur;
+    shooter.jumpStartY = Math.max(shooter.jumpY, minReleaseY);
+    shooter.jumpPeakY = shooter.jumpStartY + 0.08;
+    shooter.jumpY = shooter.jumpStartY;
     shooter.stats.fga += 1;
     if (isThree) shooter.stats.threesAtt += 1;
+    this.rimStuckSec = 0;
+    this.freeHighBallSec = 0;
 
     const releasePos: Vec3 = {
       x: shooter.position.x,
@@ -1161,7 +1220,6 @@ export class Simulation {
 
       // Evaluate solved parabolic position at elapsedSec.
       const t = Math.min(shot.elapsedSec, shot.flightTimeSec);
-      const prevPos = cloneVec3(this.ball.position);
       this.ball.position = {
         x: shot.startPos.x + shot.velocity.x * t,
         y: shot.startPos.y + shot.velocity.y * t - 0.5 * this.tuning.gravity * t * t,
@@ -1296,12 +1354,19 @@ export class Simulation {
             this.bannerText = shot.isThree ? 'FROM DEEP!' : shot.shotType === 'dunk' ? 'POSTER!' : 'BUCKET!';
           }
         } else {
-          // Miss -> hand off to Rapier rigid-body physics at the rim/backboard offset!
+          // Miss -> hand off to Rapier rigid-body physics at exact solved velocity!
           this.rimShake = 0.65;
+          const boardZ = getBackboardFrontZ(this.config.courtGeometry);
+          const impactVy = shot.velocity.y - this.tuning.gravity * shot.flightTimeSec;
           const handoffVel = {
-            x: (this.ball.position.x - prevPos.x) / Math.max(0.001, dt),
-            y: Math.max(-2.5, (this.ball.position.y - prevPos.y) / Math.max(0.001, dt)),
-            z: (this.ball.position.z - prevPos.z) / Math.max(0.001, dt),
+            x: shot.velocity.x,
+            y: Math.min(-1.2, impactVy),
+            z: shot.velocity.z,
+          };
+          const safePos = {
+            x: this.ball.position.x,
+            y: Math.max(rim.y + 0.11, this.ball.position.y),
+            z: Math.max(boardZ + this.tuning.ballRadius + 0.03, this.ball.position.z),
           };
           // If no Rapier is attached (pure soak fallback), reflect off rim outward.
           if (!this.physics) {
@@ -1311,12 +1376,15 @@ export class Simulation {
           }
           this.activeShot = null;
           this.ball.state = 'Free';
+          this.ball.position = safePos;
           this.freeBallGraceSec = 0.25;
+          this.rimStuckSec = 0;
+          this.freeHighBallSec = 0;
           const horizSpd = Math.hypot(shot.velocity.x, shot.velocity.z);
           const spinAxisX = horizSpd > 0.05 ? shot.velocity.z / horizSpd : 1;
           const spinAxisZ = horizSpd > 0.05 ? -shot.velocity.x / horizSpd : 0;
           const backspin = { x: spinAxisX * 15, y: 0, z: spinAxisZ * 15 };
-          this.physics?.resetBall(this.ball.position, handoffVel, backspin);
+          this.physics?.resetBall(safePos, handoffVel, backspin);
           this.ball.velocity = handoffVel;
           this.events.push({
             tick: this.tick,
@@ -1466,6 +1534,7 @@ export class Simulation {
       if (state.hitBackboard) {
         this.events.push({ tick: this.tick, type: 'backboard_hit', position: cloneVec3(state.position) });
       }
+      this.enforceRimAntiStuck(dt);
       return;
     }
 
@@ -1496,6 +1565,49 @@ export class Simulation {
     if (clamped.z !== this.ball.position.z) {
       this.ball.position.z = clamped.z;
       this.ball.velocity.z *= -0.7;
+    }
+    this.enforceRimAntiStuck(dt);
+  }
+
+  private enforceRimAntiStuck(dt: number): void {
+    const rim = getRimCenter(this.config.courtGeometry);
+    const rimDistXZ = Math.hypot(this.ball.position.x - rim.x, this.ball.position.z - rim.z);
+    const ballSpeed = Math.hypot(this.ball.velocity.x, this.ball.velocity.y, this.ball.velocity.z);
+
+    if (this.ball.position.y >= rim.y - 0.16 && rimDistXZ <= 0.90 && ballSpeed < 1.15) {
+      this.rimStuckSec += dt;
+    } else {
+      this.rimStuckSec = Math.max(0, this.rimStuckSec - dt * 2);
+    }
+
+    if (this.ball.position.y > 2.35) {
+      this.freeHighBallSec += dt;
+    } else {
+      this.freeHighBallSec = 0;
+    }
+
+    const wedgedBehindRim =
+      this.ball.position.y >= rim.y - 0.12 &&
+      this.ball.position.z < rim.z - this.config.courtGeometry.rimRadius * 0.65 &&
+      ballSpeed < 0.75 &&
+      this.rimStuckSec >= 0.14;
+
+    if (this.rimStuckSec >= 0.30 || this.freeHighBallSec >= 2.2 || wedgedBehindRim) {
+      const kickPos: Vec3 = {
+        x: Math.abs(this.ball.position.x - rim.x) < 0.05 ? rim.x + this.rng.range(-0.18, 0.18) : this.ball.position.x,
+        y: Math.max(this.ball.position.y, rim.y + 0.14),
+        z: Math.max(this.ball.position.z, rim.z + 0.14),
+      };
+      const kickVel: Vec3 = {
+        x: this.rng.range(-1.8, 1.8),
+        y: 1.5,
+        z: this.rng.range(2.1, 3.2),
+      };
+      this.ball.position = cloneVec3(kickPos);
+      this.ball.velocity = cloneVec3(kickVel);
+      this.physics?.resetBall(kickPos, kickVel);
+      this.rimStuckSec = 0;
+      this.freeHighBallSec = 0;
     }
   }
 

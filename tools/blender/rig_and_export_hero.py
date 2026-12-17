@@ -1,13 +1,14 @@
 import math
 import os
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Vector
 
 
 def create_master_armature():
     """
     Creates the canonical HARDWOOD Master Skeleton (35 bones <= 70 max in ASSET_SPEC.md).
     Character in Blender Z-up faces -Y: character's LEFT is +X, RIGHT is -X.
+    Aligned to the v2 8-head athletic hero mesh landmarks.
     """
     arm_data = bpy.data.armatures.new("HeroRigData")
     arm_obj = bpy.data.objects.new("HeroRig", arm_data)
@@ -28,22 +29,22 @@ def create_master_armature():
         b.align_roll(roll_axis)
         return b
 
-    # Spine & head chain (align roll to +X so local X rotation pitches forward/back)
+    # Spine & head chain (align roll to +X so local Z pitches forward/back matching verified v1 rig axes)
     add_bone("root", (0, 0, 0.0), (0, -0.25, 0.0), None, Vector((0, 0, 1)), deform=False)
-    add_bone("hips", (0, 0, 0.94), (0, 0, 1.06), "root", Vector((1, 0, 0)))
-    add_bone("spine", (0, 0, 1.06), (0, -0.005, 1.22), "hips", Vector((1, 0, 0)), connected=True)
-    add_bone("spine1", (0, -0.005, 1.22), (0, -0.010, 1.38), "spine", Vector((1, 0, 0)), connected=True)
-    add_bone("chest", (0, -0.010, 1.38), (0, -0.008, 1.54), "spine1", Vector((1, 0, 0)), connected=True)
-    add_bone("neck", (0, -0.008, 1.54), (0, -0.010, 1.68), "chest", Vector((1, 0, 0)), connected=True)
-    add_bone("head", (0, -0.010, 1.68), (0, -0.010, 1.92), "neck", Vector((1, 0, 0)), connected=True)
+    add_bone("hips", (0, 0, 0.98), (0, 0, 1.10), "root", Vector((1, 0, 0)))
+    add_bone("spine", (0, 0, 1.10), (0, -0.004, 1.24), "hips", Vector((1, 0, 0)), connected=True)
+    add_bone("spine1", (0, -0.004, 1.24), (0, -0.008, 1.38), "spine", Vector((1, 0, 0)), connected=True)
+    add_bone("chest", (0, -0.008, 1.38), (0, -0.004, 1.54), "spine1", Vector((1, 0, 0)), connected=True)
+    add_bone("neck", (0, 0.002, 1.54), (0, 0.006, 1.66), "chest", Vector((1, 0, 0)), connected=True)
+    add_bone("head", (0, 0.006, 1.66), (0, -0.006, 1.96), "neck", Vector((1, 0, 0)), connected=True)
 
-    # Arms (A-pose matching build_hero_clay.py)
+    # Arms (A-pose matching v2 build_hero_clay.py landmarks)
     for side, s in (("l", 1.0), ("r", -1.0)):
-        p_clav = (s * 0.05, -0.005, 1.48)
-        p_sh = (s * 0.225, 0.0, 1.47)
-        p_el = (s * 0.365, 0.012, 1.215)
-        p_wr = (s * 0.495, -0.025, 0.965)
-        p_kn = (s * 0.530, -0.032, 0.875)
+        p_clav = (s * 0.05, -0.004, 1.49)
+        p_sh = (s * 0.205, -0.004, 1.462)
+        p_el = (s * 0.345, 0.014, 1.225)
+        p_wr = (s * 0.460, -0.030, 0.980)
+        p_kn = (s * 0.490, -0.046, 0.895)
 
         add_bone(f"clavicle_{side}", p_clav, p_sh, "chest", Vector((0, -1, 0)))
         add_bone(f"upperarm_{side}", p_sh, p_el, f"clavicle_{side}", Vector((0, -1, 0)), connected=True)
@@ -73,39 +74,102 @@ def create_master_armature():
             ftail = fhead + Vector((-s * 0.015, -0.015, -flen))
             add_bone(f"{fname}_{side}", fhead, ftail, f"hand_{side}", Vector((0, -1, 0)))
 
-    # Legs (vertical chain aligned to +X roll so +X rotation swings leg forward/back cleanly)
+    # Legs (vertical chain aligned to +X roll matching v2 knees/calves/ankles)
     for side, s in (("l", 1.0), ("r", -1.0)):
-        cx = s * 0.135
-        add_bone(f"thigh_{side}", (cx, 0.0, 0.94), (cx + s * 0.006, -0.010, 0.50), "hips", Vector((1, 0, 0)))
-        add_bone(f"calf_{side}", (cx + s * 0.006, -0.010, 0.50), (cx + s * 0.008, 0.002, 0.11), f"thigh_{side}", Vector((1, 0, 0)), connected=True)
-        add_bone(f"foot_{side}", (cx + s * 0.008, 0.002, 0.11), (cx + s * 0.008, -0.10, 0.025), f"calf_{side}", Vector((1, 0, 0)), connected=True)
-        add_bone(f"toe_{side}", (cx + s * 0.008, -0.10, 0.025), (cx + s * 0.008, -0.18, 0.015), f"foot_{side}", Vector((1, 0, 0)), connected=True)
+        cx = s * 0.122
+        add_bone(f"thigh_{side}", (cx, 0.0, 0.96), (cx + s * 0.004, -0.012, 0.54), "hips", Vector((1, 0, 0)))
+        add_bone(f"calf_{side}", (cx + s * 0.004, -0.012, 0.54), (cx + s * 0.004, 0.002, 0.115), f"thigh_{side}", Vector((1, 0, 0)), connected=True)
+        add_bone(f"foot_{side}", (cx + s * 0.004, 0.002, 0.115), (cx + s * 0.004, -0.10, 0.025), f"calf_{side}", Vector((1, 0, 0)), connected=True)
+        add_bone(f"toe_{side}", (cx + s * 0.004, -0.10, 0.025), (cx + s * 0.004, -0.185, 0.015), f"foot_{side}", Vector((1, 0, 0)), connected=True)
 
     bpy.ops.object.mode_set(mode='OBJECT')
     return arm_obj
 
 
 def bind_and_clean_weights(arm_obj, objs):
-    """Binds HeroBody, HeroUniform, HeroShoes via heat weights + rigid head/shoe cleanup."""
-    for obj in objs:
+    """
+    Zero-bulge skinning:
+    - HeroBody via ARMATURE_AUTO + rigid head above z>1.685 + strict L/R leg separation below z<0.92.
+    - HeroUniform via DATA_TRANSFER from HeroBody with ALL arm/shoulder/hand/neck/head groups stripped!
+    - HeroShoes bound strictly to foot_l/toe_l and foot_r/toe_r.
+    """
+    body = bpy.data.objects.get("HeroBody")
+    uniform = bpy.data.objects.get("HeroUniform")
+    shoes = bpy.data.objects.get("HeroShoes")
+
+    # 1. Bind & clean HeroBody
+    if body:
         bpy.ops.object.select_all(action='DESELECT')
-        obj.select_set(True)
+        body.select_set(True)
         arm_obj.select_set(True)
         bpy.context.view_layer.objects.active = arm_obj
         bpy.ops.object.parent_set(type='ARMATURE_AUTO')
 
-    # Clean head rigidity on HeroBody (prevent jaw/ear distortion) & clean shoe feet binding
-    body = bpy.data.objects.get("HeroBody")
-    if body:
         head_vg = body.vertex_groups.get("head") or body.vertex_groups.new(name="head")
         for v in body.data.vertices:
-            if v.co.z > 1.67:
+            if v.co.z > 1.685:
                 for vg in body.vertex_groups:
                     vg.remove([v.index])
                 head_vg.add([v.index], 1.0, 'REPLACE')
+            elif v.co.z < 0.92:
+                wrong_suffix = "_r" if v.co.x >= 0.0 else "_l"
+                for vg in body.vertex_groups:
+                    if vg.name.endswith(wrong_suffix):
+                        vg.remove([v.index])
 
-    shoes = bpy.data.objects.get("HeroShoes")
+        bpy.context.view_layer.objects.active = body
+        bpy.ops.object.vertex_group_normalize_all(lock_active=False)
+
+    # 2. Bind HeroUniform via clean torso/hip Data Transfer (zero arm/deltoid pull!)
+    if uniform and body:
+        bpy.ops.object.select_all(action='DESELECT')
+        uniform.select_set(True)
+        arm_obj.select_set(True)
+        bpy.context.view_layer.objects.active = arm_obj
+        bpy.ops.object.parent_set(type='ARMATURE_NAME')
+
+        dt_mod = uniform.modifiers.new("DataTransferWeights", 'DATA_TRANSFER')
+        dt_mod.object = body
+        dt_mod.use_vert_data = True
+        dt_mod.data_types_verts = {'VGROUP_WEIGHTS'}
+        dt_mod.vert_mapping = 'POLYINTERP_NEAREST'
+
+        bpy.context.view_layer.objects.active = uniform
+        bpy.ops.object.modifier_apply(modifier=dt_mod.name)
+
+        strip_prefixes = (
+            "clavicle_", "upperarm_", "forearm_", "hand_",
+            "thumb_", "index_", "middle_", "ring_", "pinky_",
+            "neck", "head",
+        )
+        for vg in list(uniform.vertex_groups):
+            if vg.name == "neck" or vg.name == "head" or vg.name.startswith(strip_prefixes):
+                uniform.vertex_groups.remove(vg)
+
+        # Prevent cross-leg bleed on shorts below z=0.92 & ensure zero orphan vertices
+        spine1_vg = uniform.vertex_groups.get("spine1") or uniform.vertex_groups.new(name="spine1")
+        hips_vg = uniform.vertex_groups.get("hips") or uniform.vertex_groups.new(name="hips")
+        for v in uniform.data.vertices:
+            if v.co.z < 0.92:
+                wrong_suffix = "_r" if v.co.x >= 0.0 else "_l"
+                for vg in uniform.vertex_groups:
+                    if vg.name.endswith(wrong_suffix):
+                        vg.remove([v.index])
+            total_w = sum(g.weight for g in v.groups)
+            if total_w < 1e-4:
+                (spine1_vg if v.co.z >= 1.04 else hips_vg).add([v.index], 1.0, 'REPLACE')
+
+        bpy.context.view_layer.objects.active = uniform
+        bpy.ops.object.vertex_group_normalize_all(lock_active=False)
+
+    # 3. Bind HeroShoes strictly to foot/toe bones
     if shoes:
+        bpy.ops.object.select_all(action='DESELECT')
+        shoes.select_set(True)
+        arm_obj.select_set(True)
+        bpy.context.view_layer.objects.active = arm_obj
+        bpy.ops.object.parent_set(type='ARMATURE_NAME')
+
         for v in shoes.data.vertices:
             side = "l" if v.co.x >= 0.0 else "r"
             for vg in shoes.vertex_groups:
@@ -117,9 +181,7 @@ def bind_and_clean_weights(arm_obj, objs):
             else:
                 foot_vg.add([v.index], 1.0, 'REPLACE')
 
-    # Ensure normalized weights everywhere
-    for obj in objs:
-        bpy.context.view_layer.objects.active = obj
+        bpy.context.view_layer.objects.active = shoes
         bpy.ops.object.vertex_group_normalize_all(lock_active=False)
 
 
@@ -129,7 +191,8 @@ def deg(x, y, z):
 
 def author_animations(arm_obj):
     """
-    Authors 18 clean 30fps basketball animation clips stored as NLA tracks so glTF exports all of them.
+    Authors 21 expressive 30fps basketball animation clips stored as NLA tracks
+    so glTF exports all of them (including idle_dribble_r/l & rebound_jump).
     """
     bpy.context.view_layer.objects.active = arm_obj
     bpy.ops.object.mode_set(mode='POSE')
@@ -161,17 +224,14 @@ def author_animations(arm_obj):
                 pb.keyframe_insert(data_path="location", frame=frame)
 
     def apply_relaxed_athletic_base(crouch=0.0):
-        # Verified bone local axes:
-        #   spine/hips/chest/head/thigh/calf/foot: +Z pitches forward (-Y), thigh -Z raises knee forward, calf +Z bends knee back
-        #   upperarm/forearm/hand: +X raises/bends forward (-Y); upperarm_l -Z / upperarm_r +Z relaxes elbows down toward sides
         set_bone("hips", (0, 0, crouch * 8.0), (0, 0, -crouch * 0.065))
-        set_bone("spine", (0, 0, crouch * 12.0))
-        set_bone("chest", (0, 0, crouch * 8.0))
-        set_bone("head", (0, 0, -crouch * 14.0))
+        set_bone("spine", (0, 0, crouch * 11.0))
+        set_bone("chest", (0, 0, crouch * 7.0))
+        set_bone("head", (0, 0, -crouch * 13.0))
         set_bone("upperarm_l", (14, 0, -24))
         set_bone("upperarm_r", (14, 0, 24))
-        set_bone("forearm_l", (30, 0, 0))
-        set_bone("forearm_r", (30, 0, 0))
+        set_bone("forearm_l", (28, 0, 0))
+        set_bone("forearm_r", (28, 0, 0))
         set_bone("thigh_l", (0, 0, -crouch * 26.0))
         set_bone("thigh_r", (0, 0, -crouch * 26.0))
         set_bone("calf_l", (0, 0, crouch * 46.0))
@@ -189,7 +249,6 @@ def author_animations(arm_obj):
             t = (f - 1) / max(1, total_frames - 1)
             frame_fn(t, f)
             key_all(f)
-        # Push to NLA track so glTF exports all clips cleanly
         track = arm_obj.animation_data.nla_tracks.new()
         track.name = name
         strip = track.strips.new(name, 1, action)
@@ -198,15 +257,15 @@ def author_animations(arm_obj):
         track.mute = True
         clips.append(name)
 
-    # 1. Idle (subtle breathing & athletic sway)
+    # 1. Idle (athletic breathing & poised arms)
     def anim_idle(t, _f):
         b = math.sin(t * math.pi * 2.0)
-        apply_relaxed_athletic_base(0.22 + b * 0.04)
-        set_bone("chest", (0, 0, 6.0 + b * 2.5))
+        apply_relaxed_athletic_base(0.20 + b * 0.04)
+        set_bone("chest", (0, 0, 5.5 + b * 2.5))
 
     build_clip("idle", 31, anim_idle)
 
-    # 2. Idle with ball (triple-threat ready, ball tucked in front)
+    # 2. Idle with ball (triple-threat ready)
     def anim_idle_ball(t, _f):
         b = math.sin(t * math.pi * 2.0)
         apply_relaxed_athletic_base(0.35 + b * 0.04)
@@ -217,7 +276,36 @@ def author_animations(arm_obj):
 
     build_clip("idle_ball", 31, anim_idle_ball)
 
-    # 3. Jog (smooth athletic forward/back stride & natural arm pump)
+    # 3 & 4. Standing Live Dribble (idle_dribble_r / idle_dribble_l, phase-locked to dribblePhase)
+    def make_idle_dribble_fn(side):
+        def fn(t, _f):
+            # t=0/1: ball high at waist (hand cupped); t=0.35: palm pushes sharply down;
+            # t=0.50: lowest follow-through; t=0.75..1.0: palm rises smoothly to meet ball
+            a = t * math.pi * 2.0
+            s = math.sin(a)
+            push = max(0.0, math.sin(t * math.pi))  # peaks at 0.5
+            wrist_snap = max(0.0, math.sin(min(1.0, t / 0.55) * math.pi))
+            apply_relaxed_athletic_base(0.36 + push * 0.08)
+            set_bone("hips", (0, (-4 if side == "r" else 4) + s * 3.0, 14.0 + push * 3.0), (0, 0, -0.055 - push * 0.025))
+            set_bone("spine", (0, (4 if side == "r" else -4), 14.0))
+            if side == "r":
+                set_bone("upperarm_r", (46.0 - push * 26.0, 12, 16))
+                set_bone("forearm_r", (72.0 - push * 48.0, 0, 0))
+                set_bone("hand_r", (wrist_snap * 42.0, 0, 0))
+                set_bone("upperarm_l", (34, -18, -18))
+                set_bone("forearm_l", (64, 0, 0))
+            else:
+                set_bone("upperarm_l", (46.0 - push * 26.0, -12, -16))
+                set_bone("forearm_l", (72.0 - push * 48.0, 0, 0))
+                set_bone("hand_l", (wrist_snap * 42.0, 0, 0))
+                set_bone("upperarm_r", (34, 18, 18))
+                set_bone("forearm_r", (64, 0, 0))
+        return fn
+
+    build_clip("idle_dribble_r", 19, make_idle_dribble_fn("r"))
+    build_clip("idle_dribble_l", 19, make_idle_dribble_fn("l"))
+
+    # 5. Jog
     def anim_jog(t, _f):
         a = t * math.pi * 2.0
         s = math.sin(a)
@@ -229,7 +317,6 @@ def author_animations(arm_obj):
         set_bone("calf_l", (0, 0, 26 + max(0, -c) * 38))
         set_bone("thigh_r", (0, 0, -18 + s * 32))
         set_bone("calf_r", (0, 0, 26 + max(0, c) * 38))
-        # Natural forward athletic pump (+X is forward!)
         set_bone("upperarm_l", (22 + s * 24, 0, -24))
         set_bone("upperarm_r", (22 - s * 24, 0, 24))
         set_bone("forearm_l", (56, 0, 0))
@@ -237,7 +324,7 @@ def author_animations(arm_obj):
 
     build_clip("jog", 25, anim_jog)
 
-    # 4. Sprint (aggressive forward lean + high knee drive)
+    # 6. Sprint
     def anim_sprint(t, _f):
         a = t * math.pi * 2.0
         s = math.sin(a)
@@ -257,47 +344,52 @@ def author_animations(arm_obj):
 
     build_clip("sprint", 19, anim_sprint)
 
-    # 5. Defensive stance (wide low stance, arms active out front)
+    # 7. Defensive stance
     def anim_defense(t, _f):
         s = math.sin(t * math.pi * 2.0)
         apply_relaxed_athletic_base(0.68)
         set_bone("thigh_l", (14 + s * 5, 0, -34))
         set_bone("thigh_r", (-14 - s * 5, 0, -34))
-        set_bone("upperarm_l", (32, 0, 34))
-        set_bone("upperarm_r", (32, 0, -34))
+        set_bone("upperarm_l", (34, 0, 34))
+        set_bone("upperarm_r", (34, 0, -34))
         set_bone("forearm_l", (48, 0, 0))
         set_bone("forearm_r", (48, 0, 0))
 
     build_clip("defensive_stance", 25, anim_defense)
 
-    # 6 & 7. Dribble Right & Dribble Left
+    # 8 & 9. Running Dribble Right & Left (phase-locked to dribblePhase)
     def make_dribble_fn(side):
         def fn(t, _f):
             a = t * math.pi * 2.0
             s = math.sin(a)
-            bounce = math.sin(t * math.pi * 2.0)
-            apply_relaxed_athletic_base(0.36)
-            set_bone("hips", (0, s * 4, 14), (0, 0, -0.05 + abs(s) * 0.02))
-            set_bone("thigh_l", (0, 0, -24 - s * 22))
-            set_bone("thigh_r", (0, 0, -24 + s * 22))
-            set_bone("calf_l", (0, 0, 38))
-            set_bone("calf_r", (0, 0, 38))
+            c = math.cos(a)
+            push = max(0.0, math.sin(t * math.pi))
+            wrist_snap = max(0.0, math.sin(min(1.0, t / 0.55) * math.pi))
+            apply_relaxed_athletic_base(0.32)
+            set_bone("hips", (0, s * 6, 16), (0, 0, -0.055 + abs(c) * 0.03))
+            set_bone("spine", (0, -s * 6, 16))
+            set_bone("thigh_l", (0, 0, -22 - s * 34))
+            set_bone("calf_l", (0, 0, 30 + max(0, -c) * 38))
+            set_bone("thigh_r", (0, 0, -22 + s * 34))
+            set_bone("calf_r", (0, 0, 30 + max(0, c) * 38))
             if side == "r":
-                set_bone("upperarm_r", (36 - bounce * 14, 12, 12))
-                set_bone("forearm_r", (52 - bounce * 22, 0, 0))
-                set_bone("upperarm_l", (26 + s * 10, -10, -22))
-                set_bone("forearm_l", (46, 0, 0))
+                set_bone("upperarm_r", (58.0 - push * 36.0, 14, 16))
+                set_bone("forearm_r", (78.0 - push * 52.0, 0, 0))
+                set_bone("hand_r", (wrist_snap * 40.0, 0, 0))
+                set_bone("upperarm_l", (32 - s * 16, -14, -22))
+                set_bone("forearm_l", (62, 0, 0))
             else:
-                set_bone("upperarm_l", (36 - bounce * 14, -12, -12))
-                set_bone("forearm_l", (52 - bounce * 22, 0, 0))
-                set_bone("upperarm_r", (26 - s * 10, 10, 22))
-                set_bone("forearm_r", (46, 0, 0))
+                set_bone("upperarm_l", (58.0 - push * 36.0, -14, -16))
+                set_bone("forearm_l", (78.0 - push * 52.0, 0, 0))
+                set_bone("hand_l", (wrist_snap * 40.0, 0, 0))
+                set_bone("upperarm_r", (32 + s * 16, 14, 22))
+                set_bone("forearm_r", (62, 0, 0))
         return fn
 
     build_clip("dribble_r", 19, make_dribble_fn("r"))
     build_clip("dribble_l", 19, make_dribble_fn("l"))
 
-    # 8. Crossover
+    # 10. Crossover
     def anim_crossover(t, _f):
         s = math.sin(t * math.pi)
         apply_relaxed_athletic_base(0.62)
@@ -310,7 +402,7 @@ def author_animations(arm_obj):
 
     build_clip("crossover", 13, anim_crossover)
 
-    # 9. Step back
+    # 11. Step back
     def anim_step_back(t, _f):
         s = math.sin(t * math.pi)
         apply_relaxed_athletic_base(0.52)
@@ -323,7 +415,7 @@ def author_animations(arm_obj):
 
     build_clip("step_back", 15, anim_step_back)
 
-    # 10. Spin move
+    # 12. Spin move
     def anim_spin(t, _f):
         apply_relaxed_athletic_base(0.50)
         set_bone("hips", (0, t * 360.0, 14), (0, 0, -0.06))
@@ -332,7 +424,7 @@ def author_animations(arm_obj):
 
     build_clip("spin", 15, anim_spin)
 
-    # 11. Pump fake
+    # 13. Pump fake
     def anim_pump_fake(t, _f):
         s = math.sin(t * math.pi)
         apply_relaxed_athletic_base(0.42 - s * 0.22)
@@ -343,41 +435,82 @@ def author_animations(arm_obj):
 
     build_clip("pump_fake", 13, anim_pump_fake)
 
-    # 12. Shoot gather (rising overhead into high shooting pocket)
+    # 14. Shoot gather (0..0.35 deep squat load -> 0.35..1.0 explosive leg extension + toes pointed + high pocket)
     def anim_shoot_gather(t, _f):
-        apply_relaxed_athletic_base(0.50 * (1.0 - t * 0.85))
-        set_bone("upperarm_r", (48 + t * 82, 6, 8))
-        set_bone("forearm_r", (62 + t * 22, 0, 0))
-        set_bone("upperarm_l", (44 + t * 72, -10, -10))
-        set_bone("forearm_l", (58 + t * 14, 0, 0))
+        if t < 0.35:
+            u = math.sin((t / 0.35) * math.pi * 0.5)
+            apply_relaxed_athletic_base(0.32 + u * 0.42)
+            set_bone("upperarm_r", (48 + u * 18, 8, 10))
+            set_bone("forearm_r", (66 + u * 16, 0, 0))
+            set_bone("upperarm_l", (44 + u * 16, -10, -10))
+            set_bone("forearm_l", (64 + u * 14, 0, 0))
+        else:
+            u = (t - 0.35) / 0.65
+            crouch = 0.74 * max(0.0, 1.0 - u * 1.15)
+            apply_relaxed_athletic_base(crouch)
+            # Full leg extension & ankle plantar-flexion as jumper leaves the hardwood
+            set_bone("thigh_l", (0, 0, -crouch * 26.0))
+            set_bone("thigh_r", (0, 0, -crouch * 26.0))
+            set_bone("calf_l", (0, 0, crouch * 46.0 + (1.0 - u) * 6.0))
+            set_bone("calf_r", (0, 0, crouch * 46.0 + (1.0 - u) * 6.0))
+            set_bone("foot_l", (0, 0, u * 32.0))
+            set_bone("foot_r", (0, 0, u * 32.0))
+            set_bone("upperarm_r", (66 + u * 68, 6, 8))
+            set_bone("forearm_r", (82 - u * 16, 0, 0))
+            set_bone("upperarm_l", (60 + u * 62, -10, -10))
+            set_bone("forearm_l", (78 - u * 20, 0, 0))
 
-    build_clip("shoot_gather", 16, anim_shoot_gather)
+    build_clip("shoot_gather", 19, anim_shoot_gather)
 
-    # 13. Shoot release (high follow-through wrist flick)
+    # 15. Shoot release (0..0.48 full airborne jump-shot hang + gooseneck wrist snap -> 0.48..1.0 soft landing)
     def anim_shoot_release(t, _f):
-        apply_relaxed_athletic_base(0.08)
-        set_bone("upperarm_r", (134 + t * 12, 4, 6))
-        set_bone("forearm_r", (22 - t * 14, 0, 0))
-        set_bone("hand_r", (35 * min(1.0, t * 2.0), 0, 0))
-        set_bone("upperarm_l", (118, -10, -10))
-        set_bone("forearm_l", (34, 0, 0))
+        if t < 0.48:
+            u = t / 0.48
+            apply_relaxed_athletic_base(0.02)
+            # Classic scissored midair jumper silhouette
+            set_bone("hips", (0, 0, -4.0), (0, 0, 0.02))
+            set_bone("spine", (0, 0, -6.0 * (1.0 - u * 0.4)))
+            set_bone("thigh_r", (0, 0, -14.0))
+            set_bone("thigh_l", (0, 0, 6.0))
+            set_bone("calf_r", (0, 0, 12.0))
+            set_bone("calf_l", (0, 0, 8.0))
+            set_bone("foot_r", (0, 0, 36.0))
+            set_bone("foot_l", (0, 0, 34.0))
+            set_bone("upperarm_r", (138.0 + u * 8.0, 4, 6))
+            set_bone("forearm_r", (18.0 - u * 10.0, 0, 0))
+            set_bone("hand_r", (48.0 * min(1.0, 0.35 + u * 0.9), 0, 0))
+            set_bone("upperarm_l", (118.0, -12, -10))
+            set_bone("forearm_l", (30.0, 0, 0))
+        else:
+            u = (t - 0.48) / 0.52
+            land = math.sin(u * math.pi) * 0.52 + (1.0 - math.sin(u * math.pi)) * 0.14
+            apply_relaxed_athletic_base(land)
+            set_bone("upperarm_r", (142.0 - u * 112.0, 4, 12))
+            set_bone("forearm_r", (12.0 + u * 26.0, 0, 0))
+            set_bone("hand_r", (42.0 * (1.0 - u), 0, 0))
+            set_bone("upperarm_l", (114.0 - u * 88.0, -10, -16))
+            set_bone("forearm_l", (30.0 + u * 10.0, 0, 0))
 
-    build_clip("shoot_release", 13, anim_shoot_release)
+    build_clip("shoot_release", 19, anim_shoot_release)
 
-    # 14. Dunk slam
+    # 16. Dunk slam (explosive knee tuck + arched chest + violent rim flush)
     def anim_dunk(t, _f):
         s = math.sin(t * math.pi)
-        apply_relaxed_athletic_base(0.15)
-        set_bone("spine", (0, 0, 14 - s * 18))
-        set_bone("upperarm_r", (152 - t * 42, 4, 8))
-        set_bone("forearm_r", (18, 0, 0))
-        set_bone("upperarm_l", (135 - t * 32, -8, -10))
-        set_bone("thigh_l", (0, 0, -28 * s))
-        set_bone("calf_l", (0, 0, 50 * s))
+        apply_relaxed_athletic_base(0.08)
+        set_bone("spine", (0, 0, -14.0 * s + 16.0 * t))
+        set_bone("thigh_l", (0, 0, -44.0 * s))
+        set_bone("calf_l", (0, 0, 78.0 * s))
+        set_bone("thigh_r", (0, 0, -24.0 * s))
+        set_bone("calf_r", (0, 0, 56.0 * s))
+        set_bone("foot_l", (0, 0, 28.0 * s))
+        set_bone("foot_r", (0, 0, 32.0 * s))
+        set_bone("upperarm_r", (158.0 - t * 54.0, 4, 8))
+        set_bone("forearm_r", (14.0 + t * 18.0, 0, 0))
+        set_bone("upperarm_l", (142.0 - t * 44.0, -8, -10))
 
-    build_clip("dunk_slam", 15, anim_dunk)
+    build_clip("dunk_slam", 17, anim_dunk)
 
-    # 15. Steal swipe
+    # 17. Steal swipe
     def anim_steal(t, _f):
         s = math.sin(t * math.pi)
         apply_relaxed_athletic_base(0.52)
@@ -387,18 +520,60 @@ def author_animations(arm_obj):
 
     build_clip("steal_swipe", 11, anim_steal)
 
-    # 16. Block jump
+    # 18. Block jump (0..0.18 crouch load -> 0.18..0.80 vertical airborne stretch -> 0.80..1.0 landing)
     def anim_block(t, _f):
-        s = math.sin(t * math.pi)
-        apply_relaxed_athletic_base(0.12)
-        set_bone("upperarm_r", (20 + 132 * s, 0, 12))
-        set_bone("upperarm_l", (20 + 132 * s, 0, -12))
-        set_bone("forearm_r", (14, 0, 0))
-        set_bone("forearm_l", (14, 0, 0))
+        if t < 0.18:
+            u = t / 0.18
+            apply_relaxed_athletic_base(0.32 + u * 0.48)
+            set_bone("upperarm_r", (24, 0, 22))
+            set_bone("upperarm_l", (24, 0, -22))
+        elif t < 0.80:
+            u = (t - 0.18) / 0.62
+            s = math.sin(u * math.pi)
+            apply_relaxed_athletic_base(0.02)
+            set_bone("spine", (0, 0, -6.0 * s))
+            set_bone("thigh_l", (0, 0, -8.0 * s))
+            set_bone("thigh_r", (0, 0, 4.0 * s))
+            set_bone("calf_l", (0, 0, 10.0 * s))
+            set_bone("calf_r", (0, 0, 6.0))
+            set_bone("foot_l", (0, 0, 35.0 * s))
+            set_bone("foot_r", (0, 0, 35.0 * s))
+            set_bone("upperarm_r", (40.0 + 116.0 * s, 0, 8))
+            set_bone("upperarm_l", (36.0 + 106.0 * s, 0, -10))
+            set_bone("forearm_r", (10.0, 0, 0))
+            set_bone("forearm_l", (14.0, 0, 0))
+        else:
+            u = (t - 0.80) / 0.20
+            apply_relaxed_athletic_base(0.15 + math.sin(u * math.pi) * 0.45)
 
-    build_clip("block_jump", 15, anim_block)
+    build_clip("block_jump", 19, anim_block)
 
-    # 17. Stumble (ankle breaker reaction)
+    # 19. Rebound jump (crouch load -> explosive 2-hand overhead glass snatch + knee tuck -> balanced landing)
+    def anim_rebound(t, _f):
+        if t < 0.18:
+            u = t / 0.18
+            apply_relaxed_athletic_base(0.36 + u * 0.46)
+        elif t < 0.80:
+            u = (t - 0.18) / 0.62
+            s = math.sin(u * math.pi)
+            apply_relaxed_athletic_base(0.05)
+            set_bone("thigh_l", (0, 0, -28.0 * s))
+            set_bone("thigh_r", (0, 0, -24.0 * s))
+            set_bone("calf_l", (0, 0, 54.0 * s))
+            set_bone("calf_r", (0, 0, 48.0 * s))
+            set_bone("foot_l", (0, 0, 30.0 * s))
+            set_bone("foot_r", (0, 0, 30.0 * s))
+            set_bone("upperarm_l", (38.0 + 110.0 * s, -12, -16))
+            set_bone("upperarm_r", (38.0 + 110.0 * s, 12, 16))
+            set_bone("forearm_l", (22.0, 0, 0))
+            set_bone("forearm_r", (22.0, 0, 0))
+        else:
+            u = (t - 0.80) / 0.20
+            apply_relaxed_athletic_base(0.18 + math.sin(u * math.pi) * 0.45)
+
+    build_clip("rebound_jump", 19, anim_rebound)
+
+    # 20. Stumble (ankle breaker reaction)
     def anim_stumble(t, _f):
         s = math.sin(t * math.pi * 2.0)
         apply_relaxed_athletic_base(0.42)
@@ -409,7 +584,7 @@ def author_animations(arm_obj):
 
     build_clip("stumble", 17, anim_stumble)
 
-    # 18. Celebrate
+    # 21. Celebrate
     def anim_celebrate(t, _f):
         s = math.sin(t * math.pi * 2.0)
         apply_relaxed_athletic_base(0.14)
@@ -439,7 +614,6 @@ def main():
     bind_and_clean_weights(arm_obj, objs)
     author_animations(arm_obj)
 
-    # Select only HeroRig + the 3 hero meshes (exclude preview lights/camera)
     bpy.ops.object.select_all(action='DESELECT')
     arm_obj.select_set(True)
     for o in objs:
@@ -456,8 +630,7 @@ def main():
         export_animations=True,
         export_animation_mode='NLA_TRACKS',
         export_nla_strips=True,
-        export_image_format='JPEG',
-        export_jpeg_quality=88,
+        export_image_format='AUTO',
     )
     print(f"Exported master rigged & animated hero GLB to {glb_path}")
 
