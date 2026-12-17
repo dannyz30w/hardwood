@@ -190,7 +190,7 @@ body,
 
 /* --- Structured Modals --- */
 .glass-modal {
-  padding: 26px 28px;
+  padding: 20px 24px;
   border-radius: 3px;
   background: var(--panel);
   border: 1px solid var(--hairline);
@@ -199,7 +199,34 @@ body,
 }
 
 .setup-modal {
-  width: min(760px, 100%);
+  width: min(880px, 100%);
+  max-height: 94vh;
+  overflow-y: auto;
+}
+
+.mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.team-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.team-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.slot-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .small-modal {
@@ -214,8 +241,8 @@ body,
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding-bottom: 14px;
-  margin-bottom: 18px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -247,9 +274,9 @@ body,
 
 .preset-chips {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .chip {
@@ -257,10 +284,10 @@ body,
   border: 1px solid var(--hairline);
   background: var(--panel-elev);
   color: var(--muted);
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-radius: 3px;
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -282,13 +309,13 @@ body,
 }
 
 .slot-card {
-  padding: 14px 16px;
+  padding: 10px 12px;
   border-radius: 3px;
   background: var(--panel-elev);
   border: 1px solid var(--hairline);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
 }
 
 .slot-card.home {

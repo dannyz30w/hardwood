@@ -161,21 +161,23 @@ def author_animations(arm_obj):
                 pb.keyframe_insert(data_path="location", frame=frame)
 
     def apply_relaxed_athletic_base(crouch=0.0):
-        # Relaxed arms down from 35-deg A-pose into natural basketball stance
-        set_bone("hips", (crouch * 8.0, 0, 0), (0, 0, -crouch * 0.07))
-        set_bone("spine", (crouch * 12.0, 0, 0))
-        set_bone("chest", (crouch * 8.0, 0, 0))
-        set_bone("head", (-crouch * 14.0, 0, 0))
-        set_bone("upperarm_l", (-12, 0, -24))
-        set_bone("upperarm_r", (-12, 0, 24))
-        set_bone("forearm_l", (-28, 0, 0))
-        set_bone("forearm_r", (-28, 0, 0))
-        set_bone("thigh_l", (crouch * 26.0, 0, 0))
-        set_bone("thigh_r", (crouch * 26.0, 0, 0))
-        set_bone("calf_l", (-crouch * 46.0, 0, 0))
-        set_bone("calf_r", (-crouch * 46.0, 0, 0))
-        set_bone("foot_l", (crouch * 16.0, 0, 0))
-        set_bone("foot_r", (crouch * 16.0, 0, 0))
+        # Verified bone local axes:
+        #   spine/hips/chest/head/thigh/calf/foot: +Z pitches forward (-Y), thigh -Z raises knee forward, calf +Z bends knee back
+        #   upperarm/forearm/hand: +X raises/bends forward (-Y); upperarm_l -Z / upperarm_r +Z relaxes elbows down toward sides
+        set_bone("hips", (0, 0, crouch * 8.0), (0, 0, -crouch * 0.065))
+        set_bone("spine", (0, 0, crouch * 12.0))
+        set_bone("chest", (0, 0, crouch * 8.0))
+        set_bone("head", (0, 0, -crouch * 14.0))
+        set_bone("upperarm_l", (14, 0, -24))
+        set_bone("upperarm_r", (14, 0, 24))
+        set_bone("forearm_l", (30, 0, 0))
+        set_bone("forearm_r", (30, 0, 0))
+        set_bone("thigh_l", (0, 0, -crouch * 26.0))
+        set_bone("thigh_r", (0, 0, -crouch * 26.0))
+        set_bone("calf_l", (0, 0, crouch * 46.0))
+        set_bone("calf_r", (0, 0, crouch * 46.0))
+        set_bone("foot_l", (0, 0, -crouch * 18.0))
+        set_bone("foot_r", (0, 0, -crouch * 18.0))
 
     clips = []
 
@@ -200,37 +202,38 @@ def author_animations(arm_obj):
     def anim_idle(t, _f):
         b = math.sin(t * math.pi * 2.0)
         apply_relaxed_athletic_base(0.22 + b * 0.04)
-        set_bone("chest", (6.0 + b * 2.5, 0, 0))
+        set_bone("chest", (0, 0, 6.0 + b * 2.5))
 
     build_clip("idle", 31, anim_idle)
 
-    # 2. Idle with ball (triple-threat ready)
+    # 2. Idle with ball (triple-threat ready, ball tucked in front)
     def anim_idle_ball(t, _f):
         b = math.sin(t * math.pi * 2.0)
         apply_relaxed_athletic_base(0.35 + b * 0.04)
-        set_bone("upperarm_r", (-45, 18, 12))
-        set_bone("forearm_r", (-58, 0, 0))
-        set_bone("upperarm_l", (-38, -14, -10))
-        set_bone("forearm_l", (-54, 0, 0))
+        set_bone("upperarm_r", (44, 14, -10))
+        set_bone("forearm_r", (58, 0, 0))
+        set_bone("upperarm_l", (38, -14, 10))
+        set_bone("forearm_l", (54, 0, 0))
 
     build_clip("idle_ball", 31, anim_idle_ball)
 
-    # 3. Jog (smooth athletic stride)
+    # 3. Jog (smooth athletic forward/back stride & natural arm pump)
     def anim_jog(t, _f):
         a = t * math.pi * 2.0
         s = math.sin(a)
         c = math.cos(a)
         apply_relaxed_athletic_base(0.18)
-        set_bone("hips", (10, 0, s * 5), (0, 0, -0.04 + abs(c) * 0.035))
-        set_bone("spine", (12, 0, -s * 6))
-        set_bone("thigh_l", (18 + s * 34, 0, 0))
-        set_bone("calf_l", (-28 - max(0, -c) * 38, 0, 0))
-        set_bone("thigh_r", (18 - s * 34, 0, 0))
-        set_bone("calf_r", (-28 - max(0, c) * 38, 0, 0))
-        set_bone("upperarm_l", (-16 - s * 28, 0, -22))
-        set_bone("upperarm_r", (-16 + s * 28, 0, 22))
-        set_bone("forearm_l", (-48, 0, 0))
-        set_bone("forearm_r", (-48, 0, 0))
+        set_bone("hips", (0, s * 5, 10), (0, 0, -0.04 + abs(c) * 0.035))
+        set_bone("spine", (0, -s * 6, 12))
+        set_bone("thigh_l", (0, 0, -18 - s * 32))
+        set_bone("calf_l", (0, 0, 26 + max(0, -c) * 38))
+        set_bone("thigh_r", (0, 0, -18 + s * 32))
+        set_bone("calf_r", (0, 0, 26 + max(0, c) * 38))
+        # Natural forward athletic pump (+X is forward!)
+        set_bone("upperarm_l", (22 + s * 24, 0, -24))
+        set_bone("upperarm_r", (22 - s * 24, 0, 24))
+        set_bone("forearm_l", (56, 0, 0))
+        set_bone("forearm_r", (56, 0, 0))
 
     build_clip("jog", 25, anim_jog)
 
@@ -240,30 +243,30 @@ def author_animations(arm_obj):
         s = math.sin(a)
         c = math.cos(a)
         apply_relaxed_athletic_base(0.28)
-        set_bone("hips", (18, 0, s * 8), (0, 0, -0.06 + abs(c) * 0.045))
-        set_bone("spine", (18, 0, -s * 9))
-        set_bone("head", (-22, 0, 0))
-        set_bone("thigh_l", (24 + s * 46, 0, 0))
-        set_bone("calf_l", (-34 - max(0, -c) * 52, 0, 0))
-        set_bone("thigh_r", (24 - s * 46, 0, 0))
-        set_bone("calf_r", (-34 - max(0, c) * 52, 0, 0))
-        set_bone("upperarm_l", (-22 - s * 44, 0, -20))
-        set_bone("upperarm_r", (-22 + s * 44, 0, 20))
-        set_bone("forearm_l", (-72, 0, 0))
-        set_bone("forearm_r", (-72, 0, 0))
+        set_bone("hips", (0, s * 8, 18), (0, 0, -0.06 + abs(c) * 0.045))
+        set_bone("spine", (0, -s * 9, 18))
+        set_bone("head", (0, 0, -22))
+        set_bone("thigh_l", (0, 0, -24 - s * 44))
+        set_bone("calf_l", (0, 0, 32 + max(0, -c) * 50))
+        set_bone("thigh_r", (0, 0, -24 + s * 44))
+        set_bone("calf_r", (0, 0, 32 + max(0, c) * 50))
+        set_bone("upperarm_l", (28 + s * 34, 0, -22))
+        set_bone("upperarm_r", (28 - s * 34, 0, 22))
+        set_bone("forearm_l", (72, 0, 0))
+        set_bone("forearm_r", (72, 0, 0))
 
     build_clip("sprint", 19, anim_sprint)
 
-    # 5. Defensive stance (wide low slide)
+    # 5. Defensive stance (wide low stance, arms active out front)
     def anim_defense(t, _f):
         s = math.sin(t * math.pi * 2.0)
         apply_relaxed_athletic_base(0.68)
-        set_bone("thigh_l", (34, 0, 14 + s * 6))
-        set_bone("thigh_r", (34, 0, -14 - s * 6))
-        set_bone("upperarm_l", (-22, 0, -56))
-        set_bone("upperarm_r", (-22, 0, 56))
-        set_bone("forearm_l", (-40, 0, 0))
-        set_bone("forearm_r", (-40, 0, 0))
+        set_bone("thigh_l", (14 + s * 5, 0, -34))
+        set_bone("thigh_r", (-14 - s * 5, 0, -34))
+        set_bone("upperarm_l", (32, 0, 34))
+        set_bone("upperarm_r", (32, 0, -34))
+        set_bone("forearm_l", (48, 0, 0))
+        set_bone("forearm_r", (48, 0, 0))
 
     build_clip("defensive_stance", 25, anim_defense)
 
@@ -273,22 +276,22 @@ def author_animations(arm_obj):
             a = t * math.pi * 2.0
             s = math.sin(a)
             bounce = math.sin(t * math.pi * 2.0)
-            apply_relaxed_athletic_base(0.38)
-            set_bone("hips", (14, 0, s * 4), (0, 0, -0.06 + abs(s) * 0.02))
-            set_bone("thigh_l", (26 + s * 24, 0, 0))
-            set_bone("thigh_r", (26 - s * 24, 0, 0))
-            set_bone("calf_l", (-38, 0, 0))
-            set_bone("calf_r", (-38, 0, 0))
+            apply_relaxed_athletic_base(0.36)
+            set_bone("hips", (0, s * 4, 14), (0, 0, -0.05 + abs(s) * 0.02))
+            set_bone("thigh_l", (0, 0, -24 - s * 22))
+            set_bone("thigh_r", (0, 0, -24 + s * 22))
+            set_bone("calf_l", (0, 0, 38))
+            set_bone("calf_r", (0, 0, 38))
             if side == "r":
-                set_bone("upperarm_r", (-42 + bounce * 18, 12, 16))
-                set_bone("forearm_r", (-52 + bounce * 24, 0, 0))
-                set_bone("upperarm_l", (-28, -10, -24))
-                set_bone("forearm_l", (-42, 0, 0))
+                set_bone("upperarm_r", (36 - bounce * 14, 12, 12))
+                set_bone("forearm_r", (52 - bounce * 22, 0, 0))
+                set_bone("upperarm_l", (26 + s * 10, -10, -22))
+                set_bone("forearm_l", (46, 0, 0))
             else:
-                set_bone("upperarm_l", (-42 + bounce * 18, -12, -16))
-                set_bone("forearm_l", (-52 + bounce * 24, 0, 0))
-                set_bone("upperarm_r", (-28, 10, 24))
-                set_bone("forearm_r", (-42, 0, 0))
+                set_bone("upperarm_l", (36 - bounce * 14, -12, -12))
+                set_bone("forearm_l", (52 - bounce * 22, 0, 0))
+                set_bone("upperarm_r", (26 - s * 10, 10, 22))
+                set_bone("forearm_r", (46, 0, 0))
         return fn
 
     build_clip("dribble_r", 19, make_dribble_fn("r"))
@@ -297,67 +300,67 @@ def author_animations(arm_obj):
     # 8. Crossover
     def anim_crossover(t, _f):
         s = math.sin(t * math.pi)
-        apply_relaxed_athletic_base(0.65)
-        set_bone("hips", (18, s * 14, s * 18), (0, 0, -0.10))
-        set_bone("spine", (16, -s * 10, -s * 16))
-        set_bone("upperarm_r", (-54, 24, 8))
-        set_bone("forearm_r", (-68, 0, 0))
-        set_bone("upperarm_l", (-54, -24, -8))
-        set_bone("forearm_l", (-68, 0, 0))
+        apply_relaxed_athletic_base(0.62)
+        set_bone("hips", (s * 12, s * 16, 18), (0, 0, -0.09))
+        set_bone("spine", (-s * 10, -s * 14, 16))
+        set_bone("upperarm_r", (52, 22, 8))
+        set_bone("forearm_r", (68, 0, 0))
+        set_bone("upperarm_l", (52, -22, -8))
+        set_bone("forearm_l", (68, 0, 0))
 
     build_clip("crossover", 13, anim_crossover)
 
     # 9. Step back
     def anim_step_back(t, _f):
         s = math.sin(t * math.pi)
-        apply_relaxed_athletic_base(0.55)
-        set_bone("hips", (-8 * s, 0, 0), (0, 0, -0.07))
-        set_bone("spine", (-10 * s, 0, 0))
-        set_bone("thigh_l", (38 * s, 0, 0))
-        set_bone("thigh_r", (12, 0, 0))
-        set_bone("upperarm_r", (-48, 10, 18))
-        set_bone("forearm_r", (-60, 0, 0))
+        apply_relaxed_athletic_base(0.52)
+        set_bone("hips", (0, 0, -6 * s), (0, 0, -0.06))
+        set_bone("spine", (0, 0, -8 * s))
+        set_bone("thigh_l", (0, 0, -34 * s))
+        set_bone("thigh_r", (0, 0, -12))
+        set_bone("upperarm_r", (48, 10, 14))
+        set_bone("forearm_r", (60, 0, 0))
 
     build_clip("step_back", 15, anim_step_back)
 
     # 10. Spin move
     def anim_spin(t, _f):
-        apply_relaxed_athletic_base(0.52)
-        set_bone("hips", (16, 0, t * 360.0), (0, 0, -0.07))
-        set_bone("upperarm_r", (-48, 16, 14))
-        set_bone("forearm_r", (-68, 0, 0))
+        apply_relaxed_athletic_base(0.50)
+        set_bone("hips", (0, t * 360.0, 14), (0, 0, -0.06))
+        set_bone("upperarm_r", (48, 14, 12))
+        set_bone("forearm_r", (68, 0, 0))
 
     build_clip("spin", 15, anim_spin)
 
     # 11. Pump fake
     def anim_pump_fake(t, _f):
         s = math.sin(t * math.pi)
-        apply_relaxed_athletic_base(0.45 - s * 0.25)
-        set_bone("upperarm_r", (-45 - s * 78, 10, 12))
-        set_bone("upperarm_l", (-45 - s * 78, -10, -12))
-        set_bone("forearm_r", (-55 + s * 15, 0, 0))
-        set_bone("forearm_l", (-55 + s * 15, 0, 0))
+        apply_relaxed_athletic_base(0.42 - s * 0.22)
+        set_bone("upperarm_r", (48 + s * 68, 10, 10))
+        set_bone("upperarm_l", (48 + s * 68, -10, -10))
+        set_bone("forearm_r", (56 - s * 15, 0, 0))
+        set_bone("forearm_l", (56 - s * 15, 0, 0))
 
     build_clip("pump_fake", 13, anim_pump_fake)
 
-    # 12. Shoot gather (rising into shooting pocket)
+    # 12. Shoot gather (rising overhead into high shooting pocket)
     def anim_shoot_gather(t, _f):
-        apply_relaxed_athletic_base(0.52 * (1.0 - t * 0.85))
-        set_bone("upperarm_r", (-45 - t * 92, 8, 8))
-        set_bone("forearm_r", (-60 - t * 25, 0, 0))
-        set_bone("upperarm_l", (-45 - t * 82, -12, -10))
-        set_bone("forearm_l", (-60 - t * 15, 0, 0))
+        apply_relaxed_athletic_base(0.50 * (1.0 - t * 0.85))
+        set_bone("upperarm_r", (48 + t * 82, 6, 8))
+        set_bone("forearm_r", (62 + t * 22, 0, 0))
+        set_bone("upperarm_l", (44 + t * 72, -10, -10))
+        set_bone("forearm_l", (58 + t * 14, 0, 0))
 
     build_clip("shoot_gather", 16, anim_shoot_gather)
 
-    # 13. Shoot release (high follow-through flick)
+    # 13. Shoot release (high follow-through wrist flick)
     def anim_shoot_release(t, _f):
         apply_relaxed_athletic_base(0.08)
-        set_bone("upperarm_r", (-148 - t * 12, 6, 6))
-        set_bone("forearm_r", (-22 + t * 14, 0, 0))
-        set_bone("hand_r", (-35 * min(1.0, t * 2.0), 0, 0))
-        set_bone("upperarm_l", (-128, -12, -10))
-        set_bone("forearm_l", (-34, 0, 0))
+        set_bone("upperarm_r", (134 + t * 12, 4, 6))
+        set_bone("forearm_r", (22 - t * 14, 0, 0))
+        set_bone("hand_r", (35 * min(1.0, t * 2.0), 0, 0))
+        set_bone("upperarm_l", (118, -10, -10))
+        set_bone("forearm_l", (34, 0, 0))
 
     build_clip("shoot_release", 13, anim_shoot_release)
 
@@ -365,22 +368,22 @@ def author_animations(arm_obj):
     def anim_dunk(t, _f):
         s = math.sin(t * math.pi)
         apply_relaxed_athletic_base(0.15)
-        set_bone("spine", (14 - s * 18, 0, 0))
-        set_bone("upperarm_r", (-162 + t * 48, 4, 8))
-        set_bone("forearm_r", (-15, 0, 0))
-        set_bone("upperarm_l", (-145 + t * 35, -8, -10))
-        set_bone("thigh_l", (28 * s, 0, 0))
-        set_bone("calf_l", (-52 * s, 0, 0))
+        set_bone("spine", (0, 0, 14 - s * 18))
+        set_bone("upperarm_r", (152 - t * 42, 4, 8))
+        set_bone("forearm_r", (18, 0, 0))
+        set_bone("upperarm_l", (135 - t * 32, -8, -10))
+        set_bone("thigh_l", (0, 0, -28 * s))
+        set_bone("calf_l", (0, 0, 50 * s))
 
     build_clip("dunk_slam", 15, anim_dunk)
 
     # 15. Steal swipe
     def anim_steal(t, _f):
         s = math.sin(t * math.pi)
-        apply_relaxed_athletic_base(0.55)
-        set_bone("spine", (22 * s, 0, -28 * s))
-        set_bone("upperarm_r", (-78 * s, 0, 12))
-        set_bone("forearm_r", (-15, 0, 0))
+        apply_relaxed_athletic_base(0.52)
+        set_bone("spine", (0, -24 * s, 20 * s))
+        set_bone("upperarm_r", (72 * s, 0, 10))
+        set_bone("forearm_r", (24, 0, 0))
 
     build_clip("steal_swipe", 11, anim_steal)
 
@@ -388,31 +391,31 @@ def author_animations(arm_obj):
     def anim_block(t, _f):
         s = math.sin(t * math.pi)
         apply_relaxed_athletic_base(0.12)
-        set_bone("upperarm_r", (-158 * s - 20, 0, 12))
-        set_bone("upperarm_l", (-158 * s - 20, 0, -12))
-        set_bone("forearm_r", (-12, 0, 0))
-        set_bone("forearm_l", (-12, 0, 0))
+        set_bone("upperarm_r", (20 + 132 * s, 0, 12))
+        set_bone("upperarm_l", (20 + 132 * s, 0, -12))
+        set_bone("forearm_r", (14, 0, 0))
+        set_bone("forearm_l", (14, 0, 0))
 
     build_clip("block_jump", 15, anim_block)
 
     # 17. Stumble (ankle breaker reaction)
     def anim_stumble(t, _f):
         s = math.sin(t * math.pi * 2.0)
-        apply_relaxed_athletic_base(0.45)
-        set_bone("hips", (-12, s * 18, s * 14), (0, 0, -0.08))
-        set_bone("spine", (-14, -s * 14, 0))
-        set_bone("upperarm_l", (-35, 0, -68))
-        set_bone("upperarm_r", (-35, 0, 68))
+        apply_relaxed_athletic_base(0.42)
+        set_bone("hips", (s * 14, s * 12, -10), (0, 0, -0.07))
+        set_bone("spine", (-s * 10, 0, -14))
+        set_bone("upperarm_l", (34, 0, 42))
+        set_bone("upperarm_r", (34, 0, -42))
 
     build_clip("stumble", 17, anim_stumble)
 
     # 18. Celebrate
     def anim_celebrate(t, _f):
         s = math.sin(t * math.pi * 2.0)
-        apply_relaxed_athletic_base(0.15)
-        set_bone("chest", (-8, 0, s * 8))
-        set_bone("upperarm_l", (-145, 0, -32))
-        set_bone("upperarm_r", (-145, 0, 32))
+        apply_relaxed_athletic_base(0.14)
+        set_bone("chest", (s * 6, 0, -8))
+        set_bone("upperarm_l", (135, 0, 22))
+        set_bone("upperarm_r", (135, 0, -22))
 
     build_clip("celebrate", 21, anim_celebrate)
 

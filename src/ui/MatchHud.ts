@@ -158,15 +158,20 @@ export class MatchHud {
       this.statusPillEl.classList.add('is-hidden');
     }
 
-    const p0 = snapshot.players.find((p) => p.team === 0);
-    const p1 = snapshot.players.find((p) => p.team === 1);
-    if (p0) {
-      this.heat0Fill.style.width = `${Math.round(p0.heat * 100)}%`;
-      this.heat0Fill.classList.toggle('on-fire', p0.onFire);
+    const team0 = snapshot.players.filter((p) => p.team === 0);
+    const team1 = snapshot.players.filter((p) => p.team === 1);
+    const p0 = team0.find((p) => p.hasBall) ?? team0[0];
+    if (team0.length > 0) {
+      const maxHeat0 = Math.max(...team0.map((p) => p.heat));
+      const anyFire0 = team0.some((p) => p.onFire);
+      this.heat0Fill.style.width = `${Math.round(maxHeat0 * 100)}%`;
+      this.heat0Fill.classList.toggle('on-fire', anyFire0);
     }
-    if (p1) {
-      this.heat1Fill.style.width = `${Math.round(p1.heat * 100)}%`;
-      this.heat1Fill.classList.toggle('on-fire', p1.onFire);
+    if (team1.length > 0) {
+      const maxHeat1 = Math.max(...team1.map((p) => p.heat));
+      const anyFire1 = team1.some((p) => p.onFire);
+      this.heat1Fill.style.width = `${Math.round(maxHeat1 * 100)}%`;
+      this.heat1Fill.classList.toggle('on-fire', anyFire1);
     }
 
     for (const ev of snapshot.events) {

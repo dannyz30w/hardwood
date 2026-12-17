@@ -47,18 +47,21 @@ export function getCheckBallPositions(
   const topArcZ = geom.threePointRadius + 0.85;
   const defArcZ = geom.threePointRadius - 0.65;
 
-  const spread = (count: number, z: number): Vec3[] => {
+  const spread = (count: number, z: number, zWingDrop: number): Vec3[] => {
     const out: Vec3[] = [];
     for (let i = 0; i < count; i += 1) {
-      const offset = (i - (count - 1) * 0.5) * 2.4;
-      out.push({ x: offset, y: 0, z });
+      const centerIndex = (count - 1) * 0.5;
+      const dx = i - centerIndex;
+      const x = dx * (count >= 3 ? 2.95 : 2.5);
+      const wingPull = Math.abs(dx) > 0.25 ? zWingDrop : 0;
+      out.push({ x, y: 0, z: z - wingPull });
     }
     return out;
   };
 
   return {
-    offense: spread(offenseCount, topArcZ),
-    defense: spread(defenseCount, defArcZ),
+    offense: spread(offenseCount, topArcZ, 0.75),
+    defense: spread(defenseCount, defArcZ, 0.6),
   };
 }
 

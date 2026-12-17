@@ -73,24 +73,34 @@ async function bootstrap(): Promise<void> {
   });
 
   const buildMatchConfigFromSetup = (setup: MatchSetupState): MatchConfig => {
-    const slots = [
-      {
-        slotId: 0,
-        team: 0 as TeamId,
-        control: setup.p0Control,
-        bodyType: setup.p0BodyType,
-        archetype: setup.p0Archetype,
-      },
-    ];
-    if (setup.mode !== 'practice') {
+    const teamSize = setup.mode === '3v3' ? 3 : setup.mode === '2v2' ? 2 : 1;
+    const slots = [];
+    let nextSlotId = 0;
+
+    for (let i = 0; i < teamSize; i += 1) {
+      const s = setup.homeSlots?.[i];
       slots.push({
-        slotId: 1,
-        team: 1 as TeamId,
-        control: setup.p1Control,
-        bodyType: setup.p1BodyType,
-        archetype: setup.p1Archetype,
+        slotId: nextSlotId++,
+        team: 0 as TeamId,
+        control: i === 0 ? setup.p0Control : (s?.control ?? 'cpu'),
+        bodyType: i === 0 ? setup.p0BodyType : (s?.bodyType ?? 'wing'),
+        archetype: i === 0 ? setup.p0Archetype : (s?.archetype ?? 'sharpshooter'),
       });
     }
+
+    if (setup.mode !== 'practice') {
+      for (let i = 0; i < teamSize; i += 1) {
+        const s = setup.awaySlots?.[i];
+        slots.push({
+          slotId: nextSlotId++,
+          team: 1 as TeamId,
+          control: i === 0 ? setup.p1Control : (s?.control ?? 'cpu'),
+          bodyType: i === 0 ? setup.p1BodyType : (s?.bodyType ?? 'wing'),
+          archetype: i === 0 ? setup.p1Archetype : (s?.archetype ?? 'slasher'),
+        });
+      }
+    }
+
     return {
       seed: 100 + Math.floor(Math.random() * 100_000),
       mode: setup.mode,
@@ -211,6 +221,15 @@ async function bootstrap(): Promise<void> {
   hud.setActiveCamera(initialCamera);
   hud.setVisible(false);
 
+  const getPadIndexForControl = (control: string): number | null => {
+    if (control === 'human_pad') return 0;
+    if (control.startsWith('human_pad_')) {
+      const idx = Number(control.slice('human_pad_'.length));
+      return Number.isFinite(idx) ? idx : 0;
+    }
+    return null;
+  };
+
   const input = new InputManager(
     settingsStore,
     (preset) => setCameraPreset(preset, false),
@@ -229,6 +248,17 @@ async function bootstrap(): Promise<void> {
       } else if ((code === 'Enter' || code === 'Space') && scr === 'home') {
         menu.triggerQuickPlay();
       }
+    },
+    (padIndex) => {
+      if (menu.getScreen() !== 'playing' || paused || activeConfig.demoMode) return;
+      const openSlot =
+        activeConfig.slots.find((s) => s.control === 'cpu' && s.team === 0) ??
+        activeConfig.slots.find((s) => s.control === 'cpu');
+      if (!openSlot) return;
+      const controlId = `human_pad_${Math.min(3, Math.max(0, padIndex))}` as typeof openSlot.control;
+      openSlot.control = controlId;
+      sim.setSlotControl(openSlot.slotId, controlId);
+      input.triggerRumble(padIndex, 140, 0.55, 0.35);
     }
   );
 
@@ -239,12 +269,23 @@ async function bootstrap(): Promise<void> {
       if (paused) return;
       prevSnapshot = currSnapshot;
 
+      const assignedPads = new Set<number>();
+      for (const s of activeConfig.slots) {
+        const padIdx = getPadIndexForControl(s.control);
+        if (padIdx !== null) assignedPads.add(padIdx);
+      }
+      input.pollGamepads(assignedPads);
+
       const commands = activeConfig.slots.map((slot) => {
         if (slot.control === 'human_kb1') {
           return input.sampleKeyboardCommand(slot.slotId, 'p1');
         }
         if (slot.control === 'human_kb2') {
           return input.sampleKeyboardCommand(slot.slotId, 'p2');
+        }
+        const padIdx = getPadIndexForControl(slot.control);
+        if (padIdx !== null) {
+          return input.sampleGamepadCommand(slot.slotId, padIdx);
         }
         if (slot.control === 'cpu') {
           return cpuBrain.decideCommand(
@@ -261,6 +302,23 @@ async function bootstrap(): Promise<void> {
       sim.step(commands);
       currSnapshot = sim.getSnapshot();
       audio.handleSimEvents(currSnapshot.events);
+
+      for (const ev of currSnapshot.events) {
+        if (
+          ev.type === 'dunk_flush' ||
+          ev.type === 'block_swat' ||
+          ev.type === 'steal_success' ||
+          ev.type === 'alley_oop'
+        ) {
+          for (const slot of activeConfig.slots) {
+            const padIdx = getPadIndexForControl(slot.control);
+            if (padIdx !== null && (ev.slotId === slot.slotId || ev.type === 'dunk_flush')) {
+              input.triggerRumble(padIdx, ev.type === 'dunk_flush' ? 180 : 100, 0.7, 0.4);
+            }
+          }
+        }
+      }
+
       input.endFrame();
 
       if (currSnapshot.phase === 'finished' && menu.getScreen() === 'playing') {

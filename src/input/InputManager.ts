@@ -5,8 +5,11 @@ export class InputManager {
   private readonly settings: SettingsStore;
   private readonly heldKeys = new Set<string>();
   private readonly prevKeys = new Set<string>();
+  private readonly prevPadButtons = new Map<number, boolean[]>();
+  private readonly activePadIndices = new Set<number>();
   private onCameraHotkey?: (preset: CameraPresetId) => void;
   private onSpecialHotkey?: (code: string) => void;
+  private onGamepadHotJoin?: (padIndex: number) => void;
 
   private readonly handleKeyDown = (e: KeyboardEvent) => {
     if (e.code === 'Digit1') this.onCameraHotkey?.('high_arc');
@@ -29,11 +32,13 @@ export class InputManager {
   constructor(
     settings: SettingsStore,
     onCameraHotkey?: (preset: CameraPresetId) => void,
-    onSpecialHotkey?: (code: string) => void
+    onSpecialHotkey?: (code: string) => void,
+    onGamepadHotJoin?: (padIndex: number) => void
   ) {
     this.settings = settings;
     this.onCameraHotkey = onCameraHotkey;
     this.onSpecialHotkey = onSpecialHotkey;
+    this.onGamepadHotJoin = onGamepadHotJoin;
     if (typeof window !== 'undefined') {
       window.addEventListener('keydown', this.handleKeyDown);
       window.addEventListener('keyup', this.handleKeyUp);
@@ -70,10 +75,121 @@ export class InputManager {
     };
   }
 
+  pollGamepads(assignedPadIndices?: ReadonlySet<number>): number[] {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return [];
+    }
+    const pads = navigator.getGamepads();
+    const connected: number[] = [];
+    for (let i = 0; i < pads.length; i += 1) {
+      const pad = pads[i];
+      if (!pad || !pad.connected) continue;
+      connected.push(i);
+      const prev = this.prevPadButtons.get(i) ?? [];
+      const anyPressed = pad.buttons.some((b, idx) => Boolean(b?.pressed) && !prev[idx]);
+      if (anyPressed && (!assignedPadIndices || !assignedPadIndices.has(i)) && !this.activePadIndices.has(i)) {
+        this.activePadIndices.add(i);
+        this.onGamepadHotJoin?.(i);
+      }
+    }
+    return connected;
+  }
+
+  sampleGamepadCommand(slotId: number, padIndex = 0): PlayerCommand {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return {
+        slotId,
+        moveX: 0,
+        moveZ: 0,
+        sprint: false,
+        actionAHeld: false,
+        actionAPressed: false,
+        actionAReleased: false,
+        actionBHeld: false,
+        actionBPressed: false,
+        actionBReleased: false,
+        actionCPressed: false,
+        abilityPressed: false,
+      };
+    }
+
+    const pad = navigator.getGamepads()[padIndex];
+    if (!pad || !pad.connected) {
+      return {
+        slotId,
+        moveX: 0,
+        moveZ: 0,
+        sprint: false,
+        actionAHeld: false,
+        actionAPressed: false,
+        actionAReleased: false,
+        actionBHeld: false,
+        actionBPressed: false,
+        actionBReleased: false,
+        actionCPressed: false,
+        abilityPressed: false,
+      };
+    }
+
+    const deadzone = 0.18;
+    const rawX = pad.axes[0] ?? 0;
+    const rawZ = pad.axes[1] ?? 0;
+    const dpadX = (pad.buttons[15]?.pressed ? 1 : 0) - (pad.buttons[14]?.pressed ? 1 : 0);
+    const dpadZ = (pad.buttons[13]?.pressed ? 1 : 0) - (pad.buttons[12]?.pressed ? 1 : 0);
+    const moveX = Math.abs(rawX) > deadzone ? rawX : dpadX;
+    const moveZ = Math.abs(rawZ) > deadzone ? rawZ : dpadZ;
+
+    const prev = this.prevPadButtons.get(padIndex) ?? [];
+    const held = (idx: number) => Boolean(pad.buttons[idx]?.pressed);
+    const pressed = (idx: number) => held(idx) && !prev[idx];
+    const released = (idx: number) => !held(idx) && Boolean(prev[idx]);
+
+    return {
+      slotId,
+      moveX,
+      moveZ,
+      sprint: held(7) || (pad.buttons[7]?.value ?? 0) > 0.35 || held(5),
+      actionAHeld: held(0),
+      actionAPressed: pressed(0),
+      actionAReleased: released(0),
+      actionBHeld: held(1),
+      actionBPressed: pressed(1),
+      actionBReleased: released(1),
+      actionCPressed: pressed(2),
+      abilityPressed: pressed(3),
+    };
+  }
+
+  triggerRumble(padIndex: number, durationMs = 110, strong = 0.45, weak = 0.25): void {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+    const pad = navigator.getGamepads()[padIndex];
+    const actuator = (pad as Gamepad & { vibrationActuator?: { playEffect?: (type: string, params: Record<string, number>) => Promise<string> } } | null)?.vibrationActuator;
+    if (actuator?.playEffect) {
+      void actuator.playEffect('dual-rumble', {
+        startDelay: 0,
+        duration: durationMs,
+        weakMagnitude: weak,
+        strongMagnitude: strong,
+      });
+    }
+  }
+
   endFrame(): void {
     this.prevKeys.clear();
     for (const code of this.heldKeys) {
       this.prevKeys.add(code);
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+      const pads = navigator.getGamepads();
+      for (let i = 0; i < pads.length; i += 1) {
+        const pad = pads[i];
+        if (pad && pad.connected) {
+          this.prevPadButtons.set(
+            i,
+            pad.buttons.map((b) => Boolean(b?.pressed))
+          );
+        }
+      }
     }
   }
 

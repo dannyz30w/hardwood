@@ -13,6 +13,12 @@ import type {
 
 export type ScreenId = 'home' | 'setup' | 'playing' | 'paused' | 'results' | 'settings' | 'howto';
 
+export interface SlotSetup {
+  control: ControlType;
+  archetype: ArchetypeId;
+  bodyType: BodyType;
+}
+
 export interface MatchSetupState {
   mode: GameMode;
   courtId: string;
@@ -25,6 +31,8 @@ export interface MatchSetupState {
   p1Control: ControlType;
   p1Archetype: ArchetypeId;
   p1BodyType: BodyType;
+  homeSlots: SlotSetup[];
+  awaySlots: SlotSetup[];
 }
 
 export interface MenuCallbacks {
@@ -64,6 +72,16 @@ export class MenuSystem {
     p1Control: 'cpu',
     p1Archetype: 'defender',
     p1BodyType: 'wing',
+    homeSlots: [
+      { control: 'human_kb1', archetype: 'playmaker', bodyType: 'guard' },
+      { control: 'cpu', archetype: 'sharpshooter', bodyType: 'wing' },
+      { control: 'cpu', archetype: 'big', bodyType: 'big' },
+    ],
+    awaySlots: [
+      { control: 'cpu', archetype: 'defender', bodyType: 'wing' },
+      { control: 'cpu', archetype: 'slasher', bodyType: 'guard' },
+      { control: 'cpu', archetype: 'big', bodyType: 'big' },
+    ],
   };
   private lastResultSnapshot: MatchSnapshot | null = null;
 
@@ -144,7 +162,7 @@ export class MenuSystem {
 
           <div class="home-links">
             <button type="button" class="link-btn" data-action="howto">Controls &amp; Rules</button>
-            <span>1v1 • Local 2P • Practice</span>
+            <span>1v1 • 2v2 • 3v3 • Local 2P &amp; Gamepad</span>
           </div>
         </div>
       </div>
@@ -173,16 +191,40 @@ export class MenuSystem {
 
   private renderSetup(): void {
     const isPractice = this.setup.mode === 'practice';
-    const presetActive =
-      isPractice
-        ? 'practice'
+    const teamSize =
+      this.setup.mode === '3v3' ? 3 : this.setup.mode === '2v2' ? 2 : 1;
+
+    // Keep convenience aliases synchronized.
+    this.setup.homeSlots[0] = {
+      control: this.setup.p0Control,
+      archetype: this.setup.p0Archetype,
+      bodyType: this.setup.p0BodyType,
+    };
+    this.setup.awaySlots[0] = {
+      control: this.setup.p1Control,
+      archetype: this.setup.p1Archetype,
+      bodyType: this.setup.p1BodyType,
+    };
+
+    const isCoop =
+      !isPractice &&
+      teamSize >= 2 &&
+      this.setup.homeSlots[0].control === 'human_kb1' &&
+      this.setup.homeSlots[1].control === 'human_kb2';
+
+    const presetActive = isPractice
+      ? 'practice'
+      : isCoop
+        ? 'coop'
         : this.setup.p1Control === 'human_kb2'
           ? 'versus'
           : 'me_cpu';
 
     const slotOptions = (selected: ControlType, allowCpu: boolean) => `
-      <option value="human_kb1" ${selected === 'human_kb1' ? 'selected' : ''}>Player 1 (WASD)</option>
-      <option value="human_kb2" ${selected === 'human_kb2' ? 'selected' : ''}>Player 2 (Arrows)</option>
+      <option value="human_kb1" ${selected === 'human_kb1' ? 'selected' : ''}>P1 (WASD)</option>
+      <option value="human_kb2" ${selected === 'human_kb2' ? 'selected' : ''}>P2 (Arrows)</option>
+      <option value="human_pad_0" ${selected === 'human_pad_0' ? 'selected' : ''}>Pad 1</option>
+      <option value="human_pad_1" ${selected === 'human_pad_1' ? 'selected' : ''}>Pad 2</option>
       ${allowCpu ? `<option value="cpu" ${selected === 'cpu' ? 'selected' : ''}>CPU</option>` : ''}
     `;
 
@@ -196,19 +238,57 @@ export class MenuSystem {
         .map((b) => `<option value="${b}" ${selected === b ? 'selected' : ''}>${b.toUpperCase()}</option>`)
         .join('');
 
+    const renderTeamCards = (team: 'home' | 'away', slots: SlotSetup[], disabled: boolean) =>
+      slots
+        .slice(0, teamSize)
+        .map(
+          (slot, idx) => `
+        <div class="slot-card ${team} ${disabled ? 'is-dimmed' : ''}">
+          <div class="slot-badge">${team === 'home' ? 'HOME' : 'AWAY'} P${idx + 1} ${disabled ? '(OFF)' : ''}</div>
+          <div class="slot-row">
+            <label>Control
+              <select data-team="${team}" data-idx="${idx}" data-prop="control" ${disabled ? 'disabled' : ''}>${slotOptions(slot.control, true)}</select>
+            </label>
+            <label>Archetype
+              <select data-team="${team}" data-idx="${idx}" data-prop="archetype" ${disabled ? 'disabled' : ''}>${archOptions(slot.archetype)}</select>
+            </label>
+            <label>Build
+              <select data-team="${team}" data-idx="${idx}" data-prop="bodyType" ${disabled ? 'disabled' : ''}>${bodyOptions(slot.bodyType)}</select>
+            </label>
+          </div>
+        </div>
+      `
+        )
+        .join('');
+
+    const modeTitle =
+      this.setup.mode === 'practice'
+        ? 'SHOT LAB SETUP'
+        : `${this.setup.mode.toUpperCase()} COURT SETUP`;
+
     this.root.innerHTML = `
       <div class="glass-modal setup-modal" data-testid="screen-setup">
         <div class="modal-header">
           <div>
             <div class="modal-kicker">MATCHUP</div>
-            <h2>1v1 COURT SETUP</h2>
+            <h2>${modeTitle}</h2>
           </div>
           <button type="button" class="icon-close" data-action="back">Back</button>
+        </div>
+
+        <div class="mode-tabs">
+          <button type="button" class="chip ${this.setup.mode === '1v1' ? 'is-active' : ''}" data-mode="1v1" data-testid="mode-1v1">1v1</button>
+          <button type="button" class="chip ${this.setup.mode === '2v2' ? 'is-active' : ''}" data-mode="2v2" data-testid="mode-2v2">2v2</button>
+          <button type="button" class="chip ${this.setup.mode === '3v3' ? 'is-active' : ''}" data-mode="3v3" data-testid="mode-3v3">3v3</button>
+          <button type="button" class="chip ${isPractice ? 'is-active' : ''}" data-mode="practice" data-testid="mode-practice">Shot Lab</button>
         </div>
 
         <div class="preset-chips">
           <button type="button" class="chip ${presetActive === 'me_cpu' ? 'is-active' : ''}" data-preset="me_cpu" data-testid="preset-me-cpu">
             Me vs CPU
+          </button>
+          <button type="button" class="chip ${presetActive === 'coop' ? 'is-active' : ''}" data-preset="coop" data-testid="preset-coop">
+            2P Co-op vs CPU
           </button>
           <button type="button" class="chip ${presetActive === 'versus' ? 'is-active' : ''}" data-preset="versus" data-testid="preset-versus">
             2P Versus
@@ -218,32 +298,9 @@ export class MenuSystem {
           </button>
         </div>
 
-        <div class="slots-grid">
-          <div class="slot-card home">
-            <div class="slot-badge">HOME</div>
-            <label>Control
-              <select data-field="p0Control">${slotOptions(this.setup.p0Control, true)}</select>
-            </label>
-            <label>Archetype
-              <select data-field="p0Archetype">${archOptions(this.setup.p0Archetype)}</select>
-            </label>
-            <label>Build
-              <select data-field="p0BodyType">${bodyOptions(this.setup.p0BodyType)}</select>
-            </label>
-          </div>
-
-          <div class="slot-card away ${isPractice ? 'is-dimmed' : ''}">
-            <div class="slot-badge">AWAY ${isPractice ? '(OFF)' : ''}</div>
-            <label>Control
-              <select data-field="p1Control" ${isPractice ? 'disabled' : ''}>${slotOptions(this.setup.p1Control, true)}</select>
-            </label>
-            <label>Archetype
-              <select data-field="p1Archetype" ${isPractice ? 'disabled' : ''}>${archOptions(this.setup.p1Archetype)}</select>
-            </label>
-            <label>Build
-              <select data-field="p1BodyType" ${isPractice ? 'disabled' : ''}>${bodyOptions(this.setup.p1BodyType)}</select>
-            </label>
-          </div>
+        <div class="team-columns">
+          <div class="team-col">${renderTeamCards('home', this.setup.homeSlots, false)}</div>
+          <div class="team-col">${renderTeamCards('away', this.setup.awaySlots, isPractice)}</div>
         </div>
 
         <div class="more-toggle-row">
@@ -304,23 +361,67 @@ export class MenuSystem {
       this.render();
     });
 
+    for (const tab of this.root.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
+      tab.addEventListener('click', () => {
+        this.callbacks.onUiClick();
+        this.setup.mode = tab.dataset.mode as GameMode;
+        this.render();
+      });
+    }
+
     for (const chip of this.root.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
       chip.addEventListener('click', () => {
         this.callbacks.onUiClick();
         const p = chip.dataset.preset;
         if (p === 'me_cpu') {
-          this.setup.mode = '1v1';
+          if (this.setup.mode === 'practice') this.setup.mode = '1v1';
           this.setup.p0Control = 'human_kb1';
           this.setup.p1Control = 'cpu';
+          this.setup.homeSlots[0].control = 'human_kb1';
+          this.setup.homeSlots[1].control = 'cpu';
+          this.setup.awaySlots[0].control = 'cpu';
+        } else if (p === 'coop') {
+          if (this.setup.mode === '1v1' || this.setup.mode === 'practice') this.setup.mode = '2v2';
+          this.setup.p0Control = 'human_kb1';
+          this.setup.p1Control = 'cpu';
+          this.setup.homeSlots[0].control = 'human_kb1';
+          this.setup.homeSlots[1].control = 'human_kb2';
+          this.setup.awaySlots[0].control = 'cpu';
         } else if (p === 'versus') {
-          this.setup.mode = '1v1';
+          if (this.setup.mode === 'practice') this.setup.mode = '1v1';
           this.setup.p0Control = 'human_kb1';
           this.setup.p1Control = 'human_kb2';
+          this.setup.homeSlots[0].control = 'human_kb1';
+          this.setup.homeSlots[1].control = 'cpu';
+          this.setup.awaySlots[0].control = 'human_kb2';
         } else if (p === 'practice') {
           this.setup.mode = 'practice';
           this.setup.p0Control = 'human_kb1';
+          this.setup.homeSlots[0].control = 'human_kb1';
         }
         this.render();
+      });
+    }
+
+    for (const sel of this.root.querySelectorAll<HTMLSelectElement>('[data-team][data-idx][data-prop]')) {
+      sel.addEventListener('change', () => {
+        const team = sel.dataset.team as 'home' | 'away';
+        const idx = Number(sel.dataset.idx);
+        const prop = sel.dataset.prop as keyof SlotSetup;
+        const arr = team === 'home' ? this.setup.homeSlots : this.setup.awaySlots;
+        if (arr[idx]) {
+          (arr[idx][prop] as string) = sel.value;
+          if (team === 'home' && idx === 0) {
+            this.setup.p0Control = arr[0].control;
+            this.setup.p0Archetype = arr[0].archetype;
+            this.setup.p0BodyType = arr[0].bodyType;
+          }
+          if (team === 'away' && idx === 0) {
+            this.setup.p1Control = arr[0].control;
+            this.setup.p1Archetype = arr[0].archetype;
+            this.setup.p1BodyType = arr[0].bodyType;
+          }
+        }
       });
     }
 
@@ -329,12 +430,6 @@ export class MenuSystem {
         apply((e.target as HTMLSelectElement).value);
       });
     };
-    bindSelect('p0Control', (v) => (this.setup.p0Control = v as ControlType));
-    bindSelect('p0Archetype', (v) => (this.setup.p0Archetype = v as ArchetypeId));
-    bindSelect('p0BodyType', (v) => (this.setup.p0BodyType = v as BodyType));
-    bindSelect('p1Control', (v) => (this.setup.p1Control = v as ControlType));
-    bindSelect('p1Archetype', (v) => (this.setup.p1Archetype = v as ArchetypeId));
-    bindSelect('p1BodyType', (v) => (this.setup.p1BodyType = v as BodyType));
     bindSelect('courtId', (v) => (this.setup.courtId = v));
     bindSelect('rulesetId', (v) => (this.setup.rulesetId = v));
     bindSelect('difficulty', (v) => (this.setup.difficulty = v as DifficultyId));
@@ -399,6 +494,7 @@ export class MenuSystem {
         <td>${p.stats.points}</td>
         <td>${p.stats.fgm}/${p.stats.fga}</td>
         <td>${p.stats.threesMade}/${p.stats.threesAtt}</td>
+        <td>${p.stats.assists}</td>
         <td>${p.stats.steals}</td>
         <td>${p.stats.blocks}</td>
         <td>${p.stats.rebounds}</td>
@@ -413,7 +509,7 @@ export class MenuSystem {
         <h2>${winner === 0 ? 'HOME VICTORY' : 'AWAY VICTORY'} — ${s0} : ${s1}</h2>
         <table class="box-score">
           <thead>
-            <tr><th>PLAYER</th><th>PTS</th><th>FG</th><th>3PT</th><th>STL</th><th>BLK</th><th>REB</th></tr>
+            <tr><th>PLAYER</th><th>PTS</th><th>FG</th><th>3PT</th><th>AST</th><th>STL</th><th>BLK</th><th>REB</th></tr>
           </thead>
           <tbody>${rows}</tbody>
         </table>
@@ -518,18 +614,18 @@ export class MenuSystem {
             <div class="slot-badge">PLAYER 1</div>
             <p><strong>Move:</strong> W A S D &nbsp;|&nbsp; <strong>Sprint:</strong> Left Shift</p>
             <p><strong>F:</strong> Hold to Shoot / Tap to Pump Fake / Block</p>
-            <p><strong>G:</strong> Steal Swipe</p>
+            <p><strong>G:</strong> Pass (Tap Chest / Hold Lob) • Off-Ball Call • Steal</p>
             <p><strong>H:</strong> Crossover / Step-Back (Back+H) / Spin (Fwd+H) / Slide</p>
           </div>
           <div class="slot-card away">
-            <div class="slot-badge">PLAYER 2</div>
+            <div class="slot-badge">PLAYER 2 / GAMEPAD</div>
             <p><strong>Move:</strong> Arrow Keys &nbsp;|&nbsp; <strong>Sprint:</strong> Right Shift</p>
-            <p><strong>K:</strong> Shoot / Pump Fake / Block</p>
-            <p><strong>L:</strong> Steal Swipe</p>
-            <p><strong>O:</strong> Dribble Move / Slide</p>
+            <p><strong>K:</strong> Shoot / Pump Fake / Block (Pad: A / Cross)</p>
+            <p><strong>L:</strong> Pass / Call / Steal (Pad: B / Circle)</p>
+            <p><strong>O:</strong> Dribble Move / Slide (Pad: X / Square)</p>
           </div>
         </div>
-        <p class="howto-foot">After a steal or defensive rebound, take the ball back behind the 3-point arc before shooting.</p>
+        <p class="howto-foot">After a steal or defensive rebound, take the ball back behind the 3-point arc before shooting. Hold Pass near a cutting teammate for an alley-oop lob. Press any button on an idle gamepad mid-match to hot-join!</p>
       </div>
     `;
 

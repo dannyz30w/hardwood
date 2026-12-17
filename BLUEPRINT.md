@@ -198,12 +198,12 @@ Directory layout:
 - Minimal HUD, Pause overlay, Result screen, instant menu shell, accessibility toggles.
 
 ## 11. Roadmap
-- **M0 Foundation**: Repo, build tooling and a fixed-step loop. Test scripts and a preview URL. `ASSET_SPEC.md` and sim snapshot types. Sculta MCP and headless Blender verified. Mood board (10–15+ images) and one-paragraph look statement. Done when a blank court renders at 60 fps and the preview URL works. *(Current Milestone)*
-- **M1 Graybox feel**: Capsule players, ball, hoop, 1v1 with shot timing, dribble moves, steal, block, scoring, 3 cameras & tuning panel.
-- **M2 Game flow and CPU**: Rulesets, check ball, 3 CPU difficulties, menus, pause, results.
-- **M3 Hero pipeline**: Master rig, core clips, ball IK, 1 body type + 1 skin.
-- **M4 Team play**: 2v2 and 3v3, passing, spacing AI, rebounds, gamepad hot-join.
-- **M5 Visual pass**: Court 1 with baked lighting, post stack, VFX, net, crowd, audio v1.
+- **M0 Foundation**: Repo, build tooling and a fixed-step loop. Test scripts and a preview URL. `ASSET_SPEC.md` and sim snapshot types. Sculta MCP and headless Blender verified. Mood board (10–15+ images) and one-paragraph look statement. *(Done)*
+- **M1 Graybox feel**: Capsule players, ball, hoop, 1v1 with shot timing, dribble moves, steal, block, scoring, 3 cameras & tuning panel. *(Done)*
+- **M2 Game flow and CPU**: Rulesets, check ball, 3 CPU difficulties, menus, pause, results. *(Done)*
+- **M3 Hero pipeline**: Master rig, core clips, ball IK, 1 body type + 1 skin. *(Done — 22,426-tri baked quad hero, 35 bones, 18 clips)*
+- **M4 Team play**: 2v2 and 3v3, passing, spacing AI, rebounds, gamepad hot-join. *(Done — 1,000-match multi-mode soak passing)*
+- **M5 Visual pass**: Court 1 with baked lighting, post stack, VFX, net, crowd, audio v1. *(Current Milestone)*
 - **M6 Skins and locker**: 3 body types, all cosmetic slots, color-ID masks, unlocks, saves, courts 2 & 3.
 - **M7 Ladder and polish**: Ladder mode, tutorial prompts, accessibility, quality tiers, audio pass, bug bash.
 - **M8 Optional**: Online play (WebRTC), touch controls, full-court mode, shareable replays.

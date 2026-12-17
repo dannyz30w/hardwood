@@ -3,6 +3,7 @@ import { FIXED_DT } from '../core/loop';
 import { SeededRng } from '../core/rng';
 import { clampToCourt, distanceToRim2D, getRimCenter, isThreePointLocation } from './court';
 import { applyPlayerLocomotion, classifyDribbleMove, resolveSoftCollisions } from './movement';
+import { checkPassInterception, findPassTarget, solvePassArc } from './passing';
 import { checkRulesetWinner, computeShotPoints, getCheckBallPositions, hasClearedArc, resolveRuleset } from './rules';
 import {
   computeContest,
@@ -18,11 +19,13 @@ import type {
   ArchetypeId,
   ArchetypeRatings,
   BallSnapshot,
+  ControlType,
   DribbleMoveType,
   IBallPhysics,
   MatchConfig,
   MatchPhase,
   MatchSnapshot,
+  PassType,
   PlayerCommand,
   PlayerSnapshot,
   RulesetConfig,
@@ -50,6 +53,21 @@ interface InternalPlayer extends PlayerSnapshot {
   fireTimerSec: number;
   jumpPeakY: number;
   jumpTotalSec: number;
+  passHoldSec: number;
+  callingForPassTimerSec: number;
+}
+
+interface ActivePassFlight {
+  startPos: Vec3;
+  velocity: Vec3;
+  elapsedSec: number;
+  flightTimeSec: number;
+  passType: PassType;
+  passerSlotId: number;
+  targetSlotId: number;
+  targetTeam: TeamId;
+  targetPoint: Vec3;
+  isAlleyOop: boolean;
 }
 
 interface ActiveShotFlight {
@@ -101,6 +119,10 @@ export class Simulation {
   private players: InternalPlayer[] = [];
   private ball!: BallSnapshot;
   private activeShot: ActiveShotFlight | null = null;
+  private activePass: ActivePassFlight | null = null;
+  private lastPasserSlotId: number | null = null;
+  private lastPasserTeam: TeamId | null = null;
+  private lastPassCatchTick = -9999;
   private freeBallGraceSec = 0;
   private demoIdleTicks = 0;
   private events: SimEvent[] = [];
@@ -125,6 +147,13 @@ export class Simulation {
     }
   }
 
+  setSlotControl(slotId: number, control: ControlType): void {
+    const slotCfg = this.config.slots.find((s) => s.slotId === slotId);
+    if (slotCfg) slotCfg.control = control;
+    const player = this.players.find((p) => p.slotId === slotId);
+    if (player) player.control = control;
+  }
+
   reset(seed = this.config.seed): void {
     this.rng.setState(seed);
     this.tick = 0;
@@ -139,6 +168,10 @@ export class Simulation {
     this.hitStopTicks = 0;
     this.rimShake = 0;
     this.activeShot = null;
+    this.activePass = null;
+    this.lastPasserSlotId = null;
+    this.lastPasserTeam = null;
+    this.lastPassCatchTick = -9999;
     this.freeBallGraceSec = 0;
     this.demoIdleTicks = 0;
     this.events = [];
@@ -184,6 +217,9 @@ export class Simulation {
       rotation: { x: 0, y: 0, z: 0, w: 1 },
       ownerSlotId: null,
       targetSlotId: null,
+      passType: null,
+      passerSlotId: null,
+      isAlleyOop: false,
       shotOutcome: null,
       shotType: null,
       shooterSlotId: null,
@@ -222,12 +258,15 @@ export class Simulation {
       lastMakeChance: null,
       lastContest: null,
       lastShotType: null,
+      passTargetSlotId: null,
+      callingForPass: false,
       stats: {
         points: 0,
         fgm: 0,
         fga: 0,
         threesMade: 0,
         threesAtt: 0,
+        assists: 0,
         steals: 0,
         blocks: 0,
         rebounds: 0,
@@ -242,6 +281,8 @@ export class Simulation {
       fireTimerSec: 0,
       jumpPeakY: 0,
       jumpTotalSec: 0,
+      passHoldSec: 0,
+      callingForPassTimerSec: 0,
     }));
 
     this.ball = {
@@ -251,6 +292,9 @@ export class Simulation {
       rotation: { x: 0, y: 0, z: 0, w: 1 },
       ownerSlotId: null,
       targetSlotId: null,
+      passType: null,
+      passerSlotId: null,
+      isAlleyOop: false,
       shotOutcome: null,
       shotType: null,
       shooterSlotId: null,
@@ -303,6 +347,9 @@ export class Simulation {
     this.phaseTimerSec = this.tuning.checkBallDurationSec;
     this.shotClockSec = this.shotClockLimit;
     this.activeShot = null;
+    this.activePass = null;
+    this.lastPasserSlotId = null;
+    this.lastPasserTeam = null;
     this.bannerText = banner;
     this.positionForCheckBall(false);
     const handler = this.players.find((p) => p.team === offenseTeam) ?? this.players[0];
@@ -324,10 +371,14 @@ export class Simulation {
     this.ball.state = 'Dribble';
     this.ball.ownerSlotId = slotId;
     this.ball.targetSlotId = null;
+    this.ball.passType = null;
+    this.ball.passerSlotId = null;
+    this.ball.isAlleyOop = false;
     this.ball.shotOutcome = null;
     this.ball.shotType = null;
     this.ball.shooterSlotId = null;
     this.activeShot = null;
+    this.activePass = null;
     if (owner) {
       this.syncBallToHandler(owner);
     }
@@ -452,6 +503,18 @@ export class Simulation {
       if (p.dribbleCooldownSec > 0) {
         p.dribbleCooldownSec = Math.max(0, p.dribbleCooldownSec - dt);
       }
+      if (p.callingForPassTimerSec > 0) {
+        p.callingForPassTimerSec = Math.max(0, p.callingForPassTimerSec - dt);
+      }
+      p.callingForPass = p.callingForPassTimerSec > 0;
+
+      if (p.hasBall) {
+        const mates = this.players.filter((m) => m.team === p.team && m.slotId !== p.slotId);
+        p.passTargetSlotId = findPassTarget(p, mates, moveX, moveZ)?.slotId ?? null;
+      } else {
+        p.passTargetSlotId = null;
+        p.passHoldSec = 0;
+      }
 
       // Advance vertical jump arc for blocks/rebounds/shots.
       if (p.jumpTotalSec > 0) {
@@ -573,6 +636,18 @@ export class Simulation {
 
       // --- OFFENSE COMMANDS ---
       if (p.hasBall) {
+        const teammates = this.players.filter((m) => m.team === p.team && m.slotId !== p.slotId);
+        if (teammates.length > 0 && (cmd?.actionBPressed || p.passHoldSec > 0)) {
+          p.passHoldSec += dt;
+          if (cmd?.actionBReleased || !cmd?.actionBHeld || p.passHoldSec >= 0.24) {
+            const passType: PassType = p.passHoldSec >= 0.19 ? 'lob' : 'chest';
+            p.passHoldSec = 0;
+            if (this.throwPass(p, moveX, moveZ, passType)) {
+              continue;
+            }
+          }
+        }
+
         // Must clear the 3pt arc before shooting!
         if (cmd?.actionAPressed && !this.mustClearArc) {
           p.actionState = 'shoot_gather';
@@ -610,6 +685,25 @@ export class Simulation {
         }
 
         this.checkArcCleared(p);
+        continue;
+      }
+
+      // --- OFF-BALL TEAMMATE COMMANDS (call for pass / cut) ---
+      if (p.team === this.offenseTeam) {
+        if (cmd?.actionBPressed) {
+          p.callingForPassTimerSec = 0.9;
+          p.callingForPass = true;
+          this.events.push({
+            tick: this.tick,
+            type: 'call_for_pass',
+            slotId: p.slotId,
+            team: p.team,
+            position: cloneVec3(p.position),
+          });
+        }
+        applyPlayerLocomotion(p, moveX, moveZ, sprint, false, dt, this.tuning, this.config.courtGeometry);
+        const speed = Math.hypot(p.velocity.x, p.velocity.z);
+        p.actionState = speed > 0.2 ? (sprint ? 'sprint' : 'move') : 'idle';
         continue;
       }
 
@@ -720,6 +814,88 @@ export class Simulation {
     }
   }
 
+  private throwPass(
+    passer: InternalPlayer,
+    moveX: number,
+    moveZ: number,
+    passType: PassType
+  ): boolean {
+    const teammates = this.players.filter((m) => m.team === passer.team && m.slotId !== passer.slotId);
+    const target = findPassTarget(passer, teammates, moveX, moveZ);
+    if (!target) return false;
+
+    const leadSec = passType === 'lob' ? 0.34 : 0.16;
+    const rawTarget: Vec3 = {
+      x: target.position.x + target.velocity.x * leadSec,
+      y: 0,
+      z: target.position.z + target.velocity.z * leadSec,
+    };
+    const clampedTarget = clampToCourt(
+      rawTarget.x,
+      rawTarget.z,
+      this.tuning.playerRadius,
+      this.config.courtGeometry
+    );
+    const targetPos: Vec3 = { x: clampedTarget.x, y: 0, z: clampedTarget.z };
+
+    const distToRim = distanceToRim2D(targetPos.x, targetPos.z);
+    const isAlleyOop = passType === 'lob' && distToRim <= 3.6 && !this.mustClearArc;
+
+    const dx = targetPos.x - passer.position.x;
+    const dz = targetPos.z - passer.position.z;
+    passer.facingYaw = Math.atan2(dx, dz);
+    const fwdX = Math.sin(passer.facingYaw);
+    const fwdZ = Math.cos(passer.facingYaw);
+    const startPos: Vec3 = {
+      x: passer.position.x + fwdX * 0.34,
+      y: 1.32 + passer.jumpY,
+      z: passer.position.z + fwdZ * 0.34,
+    };
+
+    const solved = solvePassArc(startPos, targetPos, passType, this.tuning.gravity, isAlleyOop);
+
+    passer.hasBall = false;
+    passer.passHoldSec = 0;
+    passer.shotMeterProgress = null;
+    passer.passTargetSlotId = null;
+    passer.actionState = 'shoot_release';
+    passer.actionTimer = 0.18;
+    target.callingForPassTimerSec = 0;
+    target.callingForPass = false;
+
+    this.activePass = {
+      startPos,
+      velocity: solved.velocity,
+      elapsedSec: 0,
+      flightTimeSec: solved.flightDuration,
+      passType,
+      passerSlotId: passer.slotId,
+      targetSlotId: target.slotId,
+      targetTeam: target.team,
+      targetPoint: solved.targetPoint,
+      isAlleyOop,
+    };
+
+    this.ball.state = 'Pass';
+    this.ball.ownerSlotId = null;
+    this.ball.targetSlotId = target.slotId;
+    this.ball.passType = passType;
+    this.ball.passerSlotId = passer.slotId;
+    this.ball.isAlleyOop = isAlleyOop;
+    this.ball.position = cloneVec3(startPos);
+    this.ball.velocity = cloneVec3(solved.velocity);
+
+    this.events.push({
+      tick: this.tick,
+      type: 'pass_thrown',
+      slotId: passer.slotId,
+      team: passer.team,
+      position: cloneVec3(startPos),
+      label: isAlleyOop ? 'OOP!' : passType === 'lob' ? 'LOB' : undefined,
+    });
+    return true;
+  }
+
   private attemptSteal(defender: InternalPlayer): void {
     const handler = this.players.find((p) => p.slotId === this.ball.ownerSlotId);
     defender.actionState = 'steal_swipe';
@@ -762,6 +938,7 @@ export class Simulation {
         !hasClearedArc(defender.position, this.config.courtGeometry);
       this.bannerText = this.mustClearArc ? 'CLEAR ARC' : null;
       this.shotClockSec = this.shotClockLimit;
+      this.lastPasserSlotId = null;
       this.giveBallToSlot(defender.slotId);
       this.events.push({
         tick: this.tick,
@@ -872,6 +1049,112 @@ export class Simulation {
       return;
     }
 
+    if (this.ball.state === 'Pass' && this.activePass) {
+      const pass = this.activePass;
+      pass.elapsedSec += dt;
+      const u = Math.min(1, pass.elapsedSec / Math.max(0.05, pass.flightTimeSec));
+      const t = Math.min(pass.elapsedSec, pass.flightTimeSec);
+      const prevPos = cloneVec3(this.ball.position);
+
+      const receiver = this.players.find((p) => p.slotId === pass.targetSlotId);
+      const baseX = pass.startPos.x + pass.velocity.x * t;
+      const baseZ = pass.startPos.z + pass.velocity.z * t;
+      const targetX = receiver ? receiver.position.x : pass.targetPoint.x;
+      const targetZ = receiver ? receiver.position.z : pass.targetPoint.z;
+      const homing = Math.max(0, (u - 0.3) / 0.7) * 0.65;
+
+      this.ball.position = {
+        x: baseX + (targetX - baseX) * homing,
+        y: Math.max(
+          this.tuning.ballRadius,
+          pass.startPos.y + pass.velocity.y * t - 0.5 * this.tuning.gravity * t * t
+        ),
+        z: baseZ + (targetZ - baseZ) * homing,
+      };
+      this.ball.velocity = {
+        x: pass.velocity.x,
+        y: pass.velocity.y - this.tuning.gravity * t,
+        z: pass.velocity.z,
+      };
+
+      const defenders = this.players.filter((d) => d.team !== pass.targetTeam);
+      const interceptor = checkPassInterception(
+        prevPos,
+        this.ball.position,
+        defenders,
+        pass.passType,
+        pass.startPos,
+        pass.targetPoint
+      );
+      if (interceptor) {
+        this.activePass = null;
+        interceptor.stats.steals += 1;
+        this.addHeat(interceptor, this.tuning.heatGainSteal);
+        this.offenseTeam = interceptor.team;
+        this.mustClearArc =
+          this.config.mode !== 'practice' &&
+          this.ruleset.clearArcOnChange &&
+          !hasClearedArc(interceptor.position, this.config.courtGeometry);
+        this.bannerText = this.mustClearArc ? 'CLEAR ARC' : null;
+        this.shotClockSec = this.shotClockLimit;
+        this.lastPasserSlotId = null;
+        this.giveBallToSlot(interceptor.slotId);
+        this.events.push({
+          tick: this.tick,
+          type: 'pass_intercepted',
+          slotId: interceptor.slotId,
+          team: interceptor.team,
+          position: cloneVec3(interceptor.position),
+          label: 'INTERCEPTED!',
+        });
+        return;
+      }
+
+      if (pass.elapsedSec >= pass.flightTimeSec) {
+        this.activePass = null;
+        if (receiver) {
+          this.lastPasserSlotId = pass.passerSlotId;
+          this.lastPasserTeam = pass.targetTeam;
+          this.lastPassCatchTick = this.tick;
+
+          if (
+            pass.isAlleyOop &&
+            !this.mustClearArc &&
+            distanceToRim2D(receiver.position.x, receiver.position.z) <= 4.1
+          ) {
+            this.giveBallToSlot(receiver.slotId);
+            const rim = getRimCenter(this.config.courtGeometry);
+            receiver.facingYaw = Math.atan2(rim.x - receiver.position.x, rim.z - receiver.position.z);
+            receiver.shotSelectedType = 'dunk';
+            receiver.jumpY = 0.85;
+            this.events.push({
+              tick: this.tick,
+              type: 'alley_oop',
+              slotId: receiver.slotId,
+              team: receiver.team,
+              position: cloneVec3(receiver.position),
+              label: 'ALLEY-OOP!',
+            });
+            this.releaseShot(receiver, 0.72, 0.12, { center: 0.72, start: 0.56, end: 0.88 });
+            return;
+          }
+
+          this.giveBallToSlot(receiver.slotId);
+          this.events.push({
+            tick: this.tick,
+            type: 'pass_caught',
+            slotId: receiver.slotId,
+            team: receiver.team,
+            position: cloneVec3(receiver.position),
+          });
+        } else {
+          this.ball.state = 'Free';
+          this.physics?.resetBall(this.ball.position, this.ball.velocity);
+        }
+      }
+      return;
+    }
+
     if (this.ball.state === 'Shot' && this.activeShot) {
       const shot = this.activeShot;
       shot.elapsedSec += dt;
@@ -955,7 +1238,20 @@ export class Simulation {
             shooter.stats.fgm += 1;
             if (shot.isThree) shooter.stats.threesMade += 1;
             this.addHeat(shooter, this.tuning.heatGainMake);
+            if (
+              this.lastPasserSlotId !== null &&
+              this.lastPasserSlotId !== shooter.slotId &&
+              this.lastPasserTeam === shooter.team &&
+              this.tick - this.lastPassCatchTick <= 210
+            ) {
+              const passer = this.players.find((p) => p.slotId === this.lastPasserSlotId);
+              if (passer) {
+                passer.stats.assists += 1;
+                this.addHeat(passer, this.tuning.heatGainMake * 0.75);
+              }
+            }
           }
+          this.lastPasserSlotId = null;
 
           this.rimShake = shot.shotType === 'dunk' ? 1.0 : 0.38;
           if (shot.shotType === 'dunk') {
@@ -1067,6 +1363,7 @@ export class Simulation {
       const changedPossession = bestPlayer.team !== this.offenseTeam;
       this.offenseTeam = bestPlayer.team;
       this.shotClockSec = this.shotClockLimit;
+      this.lastPasserSlotId = null;
 
       if (
         changedPossession &&
@@ -1266,6 +1563,8 @@ export class Simulation {
         lastMakeChance: p.lastMakeChance,
         lastContest: p.lastContest,
         lastShotType: p.lastShotType,
+        passTargetSlotId: p.passTargetSlotId,
+        callingForPass: p.callingForPass,
         stats: { ...p.stats },
       })),
       events: this.events.map((e) => ({

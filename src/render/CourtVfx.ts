@@ -30,6 +30,10 @@ export class CourtVfx {
   private readonly dustPool: DustParticle[] = [];
   private readonly clearArcRing: Mesh;
   private readonly clearArcMat: MeshBasicMaterial;
+  private readonly passTargetRing: Mesh;
+  private readonly passTargetMat: MeshBasicMaterial;
+  private readonly callForPassRing: Mesh;
+  private readonly callForPassMat: MeshBasicMaterial;
 
   constructor(geom: CourtGeometryConfig) {
     // 14 pooled shot-trail spheres.
@@ -76,6 +80,34 @@ export class CourtVfx {
     this.clearArcRing.position.y = 0.015;
     this.clearArcRing.visible = false;
     this.root.add(this.clearArcRing);
+
+    // Brass pass-target indicator ring under intended teammate receiver.
+    const passRingGeo = new RingGeometry(0.46, 0.58, 36);
+    passRingGeo.rotateX(-Math.PI / 2);
+    this.passTargetMat = new MeshBasicMaterial({
+      color: 0xd4a24c,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    this.passTargetRing = new Mesh(passRingGeo, this.passTargetMat);
+    this.passTargetRing.position.y = 0.018;
+    this.passTargetRing.visible = false;
+    this.root.add(this.passTargetRing);
+
+    // Call-for-pass pulse ring under teammate calling for the rock.
+    const callRingGeo = new RingGeometry(0.58, 0.68, 36);
+    callRingGeo.rotateX(-Math.PI / 2);
+    this.callForPassMat = new MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.7,
+      depthWrite: false,
+    });
+    this.callForPassRing = new Mesh(callRingGeo, this.callForPassMat);
+    this.callForPassRing.position.y = 0.02;
+    this.callForPassRing.visible = false;
+    this.root.add(this.callForPassRing);
   }
 
   spawnDustBurst(pos: Vec3, count = 4): void {
@@ -113,6 +145,33 @@ export class CourtVfx {
           this.spawnDustBurst(ev.position, 5);
         }
       }
+    }
+
+    // Update Pass Target Ring & Call-For-Pass indicator.
+    const handler = snapshot.players.find((p) => p.hasBall);
+    const targetPlayer =
+      handler?.passTargetSlotId !== null && handler?.passTargetSlotId !== undefined
+        ? snapshot.players.find((p) => p.slotId === handler.passTargetSlotId)
+        : snapshot.ball.state === 'Pass' && snapshot.ball.targetSlotId !== null
+          ? snapshot.players.find((p) => p.slotId === snapshot.ball.targetSlotId)
+          : undefined;
+    if (targetPlayer && snapshot.phase === 'live') {
+      this.passTargetRing.visible = true;
+      this.passTargetRing.position.set(targetPlayer.position.x, 0.018, targetPlayer.position.z);
+      const pulse = 1 + Math.sin(snapshot.simTimeSec * 8) * 0.06;
+      this.passTargetRing.scale.setScalar(pulse);
+      this.passTargetMat.opacity = snapshot.ball.state === 'Pass' ? 0.92 : 0.68;
+    } else {
+      this.passTargetRing.visible = false;
+    }
+
+    const caller = snapshot.players.find((p) => p.callingForPass);
+    if (caller && snapshot.phase === 'live') {
+      this.callForPassRing.visible = true;
+      this.callForPassRing.position.set(caller.position.x, 0.02, caller.position.z);
+      this.callForPassMat.opacity = 0.45 + Math.sin(snapshot.simTimeSec * 14) * 0.3;
+    } else {
+      this.callForPassRing.visible = false;
     }
 
     // Update shot trail.

@@ -59,10 +59,21 @@ export class AudioEngine {
           this.playTone(120, 38, 0.22, 0.34, 'sawtooth');
           this.playCrowdCheer(0.28);
           break;
+        case 'pass_thrown':
+          this.playNoiseSweep(950, 420, 0.08, 0.14);
+          break;
+        case 'pass_caught':
+          this.playTone(135, 72, 0.045, 0.12, 'triangle');
+          break;
+        case 'alley_oop':
+          this.playTone(320, 640, 0.14, 0.16, 'triangle');
+          this.playCrowdCheer(0.24);
+          break;
         case 'block_swat':
           this.playNoiseSweep(900, 260, 0.12, 0.24);
           break;
         case 'steal_success':
+        case 'pass_intercepted':
           this.playTone(480, 720, 0.08, 0.14, 'triangle');
           break;
         case 'check_ball':

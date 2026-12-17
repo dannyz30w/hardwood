@@ -13,7 +13,16 @@ export interface Quat {
 
 export type TeamId = 0 | 1;
 export type GameMode = '1v1' | '2v2' | '3v3' | 'practice';
-export type ControlType = 'human_kb1' | 'human_kb2' | 'human_pad' | 'cpu';
+export type ControlType =
+  | 'human_kb1'
+  | 'human_kb2'
+  | 'human_pad'
+  | 'human_pad_0'
+  | 'human_pad_1'
+  | 'human_pad_2'
+  | 'human_pad_3'
+  | 'cpu';
+export type PassType = 'chest' | 'lob';
 export type BodyType = 'guard' | 'wing' | 'big';
 export type ArchetypeId = 'sharpshooter' | 'slasher' | 'defender' | 'playmaker' | 'big';
 export type DifficultyId = 'rookie' | 'pro' | 'legend';
@@ -62,6 +71,7 @@ export interface PlayerStats {
   fga: number;
   threesMade: number;
   threesAtt: number;
+  assists: number;
   steals: number;
   blocks: number;
   rebounds: number;
@@ -93,6 +103,8 @@ export interface PlayerSnapshot {
   lastMakeChance: number | null;
   lastContest: number | null;
   lastShotType: ShotType | null;
+  passTargetSlotId: number | null;
+  callingForPass: boolean;
   stats: PlayerStats;
 }
 
@@ -103,6 +115,9 @@ export interface BallSnapshot {
   rotation: Quat;
   ownerSlotId: number | null;
   targetSlotId: number | null;
+  passType: PassType | null;
+  passerSlotId: number | null;
+  isAlleyOop: boolean;
   shotOutcome: ShotOutcome | null;
   shotType: ShotType | null;
   shooterSlotId: number | null;
@@ -123,6 +138,10 @@ export type SimEventType =
   | 'swish'
   | 'dunk_flush'
   | 'pass_thrown'
+  | 'pass_caught'
+  | 'pass_intercepted'
+  | 'alley_oop'
+  | 'call_for_pass'
   | 'steal_attempt'
   | 'steal_success'
   | 'block_attempt'
