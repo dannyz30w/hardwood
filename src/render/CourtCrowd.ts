@@ -1,7 +1,6 @@
 import {
   CapsuleGeometry,
   Color,
-  CylinderGeometry,
   Group,
   InstancedMesh,
   Matrix4,
@@ -88,7 +87,7 @@ export class CourtCrowd {
     const count = this.spectators.length;
     const bodyGeo = new CapsuleGeometry(0.16, 0.34, 4, 8);
     const headGeo = new SphereGeometry(0.125, 10, 8);
-    const armsGeo = new CylinderGeometry(0.055, 0.05, 0.56, 6);
+    const armsGeo = new CapsuleGeometry(0.055, 0.38, 4, 6);
     armsGeo.rotateZ(Math.PI * 0.5);
 
     const bodyMat = new MeshStandardMaterial({ roughness: 0.82, metalness: 0.05 });
@@ -157,9 +156,13 @@ export class CourtCrowd {
       this.tmpMat.setPosition(this.tmpPos);
       this.headMesh.setMatrixAt(i, this.tmpMat);
 
-      // Raise arms when hyped
-      const armsY = torsoY + 0.14 + hype * 0.32;
+      // Keep arms tucked close to shoulders at rest; lift dynamically during cheers
+      const armsY = torsoY + 0.06 + hype * 0.38;
       this.tmpPos.set(s.x, armsY, s.z);
+      this.tmpMat.makeRotationY(s.yaw);
+      if (hype <= 0.02) {
+        this.tmpMat.scale(new Vector3(0.78, 1.0, 1.0));
+      }
       this.tmpMat.setPosition(this.tmpPos);
       this.armsMesh.setMatrixAt(i, this.tmpMat);
     }

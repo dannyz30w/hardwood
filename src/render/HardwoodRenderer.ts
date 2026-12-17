@@ -15,13 +15,14 @@ import {
   WebGPURenderer,
 } from 'three/webgpu';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { EquippedLoadout } from '../core/profile';
 import type { CameraPresetId } from '../core/settings';
 import type { CourtGeometryConfig, MatchSnapshot, TuningConfig } from '../sim/types';
 import { CameraDirector, type CameraPresetConfig } from './CameraDirector';
 import { CapsulePlayerMesh } from './CapsulePlayerMesh';
 import { CourtCrowd } from './CourtCrowd';
 import { createCourtScene, type CourtSceneObjects } from './createCourtScene';
-import type { CourtPalette } from './createCourtTextures';
+import { createBallTexture, type CourtPalette } from './createCourtTextures';
 import { CourtVfx } from './CourtVfx';
 import { HeroPlayerRig, loadHeroAsset, type LoadedHeroAsset } from './HeroPlayerRig';
 import { ShotMeterMesh } from './ShotMeterMesh';
@@ -66,6 +67,8 @@ export class HardwoodRenderer {
   private readonly courtArenaCache = new Map<string, Group>();
   private currentCourtId = 'night_park';
   private arenaMounted = false;
+  private playerLoadout?: EquippedLoadout;
+  private ballSkinId = 'pro_orange';
 
   private readonly playerRigs = new Map<number, HeroPlayerRig | CapsulePlayerMesh>();
   private readonly meterMeshes = new Map<number, ShotMeterMesh>();
@@ -90,7 +93,7 @@ export class HardwoodRenderer {
     renderer: WebGPURenderer,
     backend: RendererBackendName,
     heroAsset: LoadedHeroAsset | null,
-    initialCourtArena: Group | null
+    preloadedCourts: Record<string, Group | null>
   ) {
     this.container = options.container;
     this.renderer = renderer;
@@ -106,9 +109,12 @@ export class HardwoodRenderer {
     this.courtObjects = createCourtScene(options.courtGeometry, options.palette, this.tuning);
     this.scene.add(this.courtObjects.root);
 
-    if (initialCourtArena) {
-      this.courtArenaCache.set('night_park', initialCourtArena);
-      this.mountArenaScene(initialCourtArena);
+    for (const [cid, grp] of Object.entries(preloadedCourts)) {
+      if (grp) this.courtArenaCache.set(cid, grp);
+    }
+    const nightParkArena = this.courtArenaCache.get('night_park');
+    if (nightParkArena) {
+      this.mountArenaScene(nightParkArena);
     }
 
     this.vfx = new CourtVfx(options.courtGeometry);
@@ -142,10 +148,12 @@ export class HardwoodRenderer {
     renderer.toneMappingExposure = options.tuning.exposure;
     renderer.shadowMap.enabled = true;
 
-    const [, heroAsset, nightParkArena] = await Promise.all([
+    const [, heroAsset, nightParkArena, rooftopArena, indoorArena] = await Promise.all([
       renderer.init(),
       loadHeroAsset('./assets/hero_base.glb').catch(() => null),
       loadCourtGlb('./assets/court_night_park.glb'),
+      loadCourtGlb('./assets/court_rooftop_sunset.glb'),
+      loadCourtGlb('./assets/court_indoor_gym.glb'),
     ]);
 
     const backendAny = renderer.backend as { isWebGPUBackend?: boolean };
@@ -157,7 +165,11 @@ export class HardwoodRenderer {
     canvas.style.display = 'block';
     options.container.appendChild(canvas);
 
-    const instance = new HardwoodRenderer(options, renderer, backend, heroAsset, nightParkArena);
+    const instance = new HardwoodRenderer(options, renderer, backend, heroAsset, {
+      night_park: nightParkArena,
+      rooftop_sunset: rooftopArena,
+      indoor_gym: indoorArena,
+    });
     await instance.warmup();
     return instance;
   }
@@ -237,8 +249,32 @@ export class HardwoodRenderer {
     return this.cameraDirector.getPresetId();
   }
 
+  setPlayerLoadout(loadout: EquippedLoadout): void {
+    this.playerLoadout = { ...loadout };
+    this.setBallSkin(loadout.ball);
+    const rig0 = this.playerRigs.get(0);
+    if (rig0 instanceof HeroPlayerRig) {
+      rig0.applyLoadout(loadout.bodyType, loadout);
+    }
+  }
+
+  setBallSkin(ballSkinId: string): void {
+    this.ballSkinId = ballSkinId;
+    const mat = this.courtObjects.ballMesh.material as MeshStandardMaterial;
+    if (mat) {
+      const oldMap = mat.map;
+      mat.map = createBallTexture(ballSkinId);
+      mat.needsUpdate = true;
+      oldMap?.dispose();
+    }
+  }
+
   setCameraPreset(preset: CameraPresetId, immediate = false): void {
     this.cameraDirector.setPreset(preset, immediate);
+  }
+
+  setLockerMode(enabled: boolean): void {
+    this.cameraDirector.setLockerMode(enabled);
   }
 
   setFollowPlayers(follow: boolean): void {
@@ -261,6 +297,7 @@ export class HardwoodRenderer {
     this.scene.fog = new FogExp2(palette.skyBottom, courtId === 'indoor_gym' ? 0.006 : 0.0095);
     this.courtObjects = createCourtScene(this.courtGeometry, palette, this.tuning);
     this.scene.add(this.courtObjects.root);
+    this.setBallSkin(this.ballSkinId);
     this.updateEnvironmentMap(palette);
 
     const cached = this.courtArenaCache.get(courtId);
@@ -366,8 +403,16 @@ export class HardwoodRenderer {
     for (const currP of currSnapshot.players) {
       let rig = this.playerRigs.get(currP.slotId);
       if (!rig) {
+        const loadoutForSlot = currP.slotId === 0 ? this.playerLoadout : undefined;
         rig = this.heroAsset
-          ? new HeroPlayerRig(this.heroAsset, currP.slotId, currP.team, currP.bodyType, currP.control)
+          ? new HeroPlayerRig(
+              this.heroAsset,
+              currP.slotId,
+              currP.team,
+              currP.bodyType,
+              currP.control,
+              loadoutForSlot
+            )
           : new CapsulePlayerMesh(currP.slotId, currP.team, currP.bodyType, currP.control);
         this.playerRigs.set(currP.slotId, rig);
         this.scene.add(rig.root);

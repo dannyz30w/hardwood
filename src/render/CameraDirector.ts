@@ -24,6 +24,7 @@ export class CameraDirector {
   private readonly desiredPos = new Vector3();
   private readonly desiredTarget = new Vector3();
   private desiredFov: number;
+  private lockerMode = false;
 
   constructor(
     presets: Record<CameraPresetId, CameraPresetConfig>,
@@ -52,6 +53,7 @@ export class CameraDirector {
   setPreset(presetId: CameraPresetId, immediate = false): void {
     const p = this.presets[presetId];
     if (!p) return;
+    this.lockerMode = false;
     this.activePresetId = presetId;
     this.desiredPos.set(p.position[0], p.position[1], p.position[2]);
     this.desiredTarget.set(p.target[0], p.target[1], p.target[2]);
@@ -67,12 +69,33 @@ export class CameraDirector {
     }
   }
 
+  setLockerMode(enabled: boolean): void {
+    this.lockerMode = enabled;
+    if (enabled) {
+      // Frame player at (0, 0, 7.6) from the front, offset right so the left 440px Locker panel stays clear.
+      this.desiredPos.set(1.05, 1.45, 4.25);
+      this.desiredTarget.set(0.92, 1.12, 7.6);
+      this.desiredFov = 42;
+      this.currentPos.copy(this.desiredPos);
+      this.currentTarget.copy(this.desiredTarget);
+      this.camera.fov = this.desiredFov;
+      this.camera.position.copy(this.currentPos);
+      this.camera.lookAt(this.currentTarget);
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
   setAspect(aspect: number): void {
     this.camera.aspect = Math.max(0.1, aspect);
     this.camera.updateProjectionMatrix();
   }
 
   update(dtSec: number, damping: number, snapshot?: MatchSnapshot): void {
+    if (this.lockerMode) {
+      this.camera.position.copy(this.currentPos);
+      this.camera.lookAt(this.currentTarget);
+      return;
+    }
     const p = this.presets[this.activePresetId];
     if (snapshot && snapshot.players.length > 0 && snapshot.ball.state !== 'Dead') {
       // Compute gentle follow offset toward ball + active players while keeping hoop framed.

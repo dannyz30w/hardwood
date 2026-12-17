@@ -4,19 +4,25 @@
       "id": "guard",
       "label": "Guard",
       "heightMeters": 1.88,
-      "widthScale": 0.94
+      "widthScale": 0.93,
+      "heightScale": 0.95,
+      "torsoScale": 0.93
     },
     "wing": {
       "id": "wing",
       "label": "Wing",
       "heightMeters": 2.01,
-      "widthScale": 1.0
+      "widthScale": 1.0,
+      "heightScale": 1.0,
+      "torsoScale": 1.0
     },
     "big": {
       "id": "big",
       "label": "Big",
       "heightMeters": 2.13,
-      "widthScale": 1.12
+      "widthScale": 1.13,
+      "heightScale": 1.07,
+      "torsoScale": 1.12
     }
   },
   "slots": [
@@ -30,7 +36,60 @@
     "ball",
     "celebration"
   ],
+  "hair": [
+    { "id": "fade_clean", "name": "Clean Taper", "price": 0, "color": "#1c1917", "style": "fade" },
+    { "id": "buzz_sharp", "name": "Sharp Buzz", "price": 80, "color": "#26211e", "style": "buzz" },
+    { "id": "dreads_tied", "name": "Tied Locs", "price": 160, "color": "#1f1814", "style": "locs" },
+    { "id": "afro_sponge", "name": "Textured Afro", "price": 140, "color": "#1c1714", "style": "afro" },
+    { "id": "braids_back", "name": "Cornrows", "price": 150, "color": "#1b1613", "style": "braids" },
+    { "id": "high_top", "name": "Hi-Top Fade", "price": 180, "color": "#201b18", "style": "hightop" },
+    { "id": "mohawk_fade", "name": "Burst Mohawk", "price": 200, "color": "#2d1a10", "style": "mohawk" },
+    { "id": "headband_fro", "name": "Blonde Tips", "price": 240, "color": "#d6a856", "style": "afro" }
+  ],
+  "jersey": [
+    { "id": "hardwood_classic", "name": "Hardwood Chalk", "price": 0, "primary": "#eae6de", "secondary": "#1d3557", "trim": "#e0531f", "number": "7", "pattern": "classic" },
+    { "id": "night_park_ink", "name": "Night Ink", "price": 0, "primary": "#182032", "secondary": "#38bdf8", "trim": "#f4f6f8", "number": "1", "pattern": "stripe_side" },
+    { "id": "rucker_crimson", "name": "Harlem Crimson", "price": 120, "primary": "#b91c1c", "secondary": "#111827", "trim": "#f8fafc", "number": "23", "pattern": "varsity" },
+    { "id": "sunset_gradient", "name": "Rooftop Coral", "price": 150, "primary": "#ea580c", "secondary": "#312e81", "trim": "#fef08a", "number": "11", "pattern": "sunburst" },
+    { "id": "metro_pinstripe", "name": "Metro Pin", "price": 180, "primary": "#f1f5f9", "secondary": "#0f172a", "trim": "#3b82f6", "number": "3", "pattern": "pinstripe" },
+    { "id": "emerald_crown", "name": "Park Emerald", "price": 180, "primary": "#065f46", "secondary": "#fef3c7", "trim": "#d97706", "number": "34", "pattern": "chevron" },
+    { "id": "volt_strike", "name": "Electric Volt", "price": 220, "primary": "#1e293b", "secondary": "#84cc16", "trim": "#f8fafc", "number": "0", "pattern": "stripe_side" },
+    { "id": "gold_rush", "name": "Champion Gold", "price": 280, "primary": "#d97706", "secondary": "#1c1917", "trim": "#fef3c7", "number": "24", "pattern": "varsity" },
+    { "id": "ice_teal", "name": "Bayshore Teal", "price": 160, "primary": "#0e7490", "secondary": "#082f49", "trim": "#e0f2fe", "number": "8", "pattern": "classic" },
+    { "id": "obsidian_rose", "name": "Noir Rose", "price": 240, "primary": "#111318", "secondary": "#e11d48", "trim": "#fda4af", "number": "13", "pattern": "pinstripe" },
+    { "id": "royal_chevron", "name": "Court Royal", "price": 200, "primary": "#1d4ed8", "secondary": "#f8fafc", "trim": "#f59e0b", "number": "5", "pattern": "chevron" },
+    { "id": "amber_flare", "name": "Trophy Cream", "price": 260, "primary": "#fef3c7", "secondary": "#7c2d12", "trim": "#ea580c", "number": "99", "pattern": "sunburst" }
+  ],
+  "shoes": [
+    { "id": "volt_lows", "name": "Chalk & Cobalt", "price": 0, "base": "#f1f5f9", "sole": "#2563eb", "accent": "#f97316" },
+    { "id": "bred_highs", "name": "Bred Highs", "price": 120, "base": "#18181b", "sole": "#dc2626", "accent": "#f4f4f5" },
+    { "id": "ice_whites", "name": "Triple Ice", "price": 140, "base": "#ffffff", "sole": "#93c5fd", "accent": "#e2e8f0" },
+    { "id": "midnight_gold", "name": "Midnight Gold", "price": 180, "base": "#0f172a", "sole": "#eab308", "accent": "#f59e0b" },
+    { "id": "sunset_coral", "name": "Coral Runners", "price": 160, "base": "#ea580c", "sole": "#1e1b4b", "accent": "#fef08a" },
+    { "id": "emerald_knit", "name": "Mint Suede", "price": 200, "base": "#059669", "sole": "#f8fafc", "accent": "#064e3b" }
+  ],
+  "accessory": [
+    { "id": "none", "name": "Clean Look", "price": 0, "color": "#f8fafc" },
+    { "id": "headband", "name": "Terry Headband", "price": 90, "color": "#e0531f" },
+    { "id": "arm_sleeve_r", "name": "Shooter Sleeve", "price": 120, "color": "#18181b" },
+    { "id": "leg_sleeve_l", "name": "Compression Leg", "price": 120, "color": "#f8fafc" },
+    { "id": "wristbands", "name": "Twin Wristbands", "price": 100, "color": "#38bdf8" },
+    { "id": "tinted_shades", "name": "Sunset Shades", "price": 220, "color": "#fb923c" }
+  ],
+  "ball": [
+    { "id": "pro_orange", "name": "Pro Leather", "price": 0, "base": "#c85a1a", "seam": "#1e1410", "accent": "#e07a32" },
+    { "id": "street_stealth", "name": "Stealth Matte", "price": 160, "base": "#1e2430", "seam": "#e0531f", "accent": "#334155" },
+    { "id": "sunset_wave", "name": "Miami Sunset", "price": 200, "base": "#0ea5e9", "seam": "#f43f5e", "accent": "#f59e0b" },
+    { "id": "hardwood_gold", "name": "24K Trophy", "price": 320, "base": "#eab308", "seam": "#292524", "accent": "#fef08a" }
+  ],
+  "celebration": [
+    { "id": "ice_veins", "name": "Ice in Veins", "price": 0 },
+    { "id": "flex_roar", "name": "Flex Roar", "price": 120 },
+    { "id": "crown_tap", "name": "Crown Tap", "price": 180 },
+    { "id": "rim_salute", "name": "Rim Salute", "price": 220 }
+  ],
   "defaultLoadout": {
+    "bodyType": "wing",
     "hair": "fade_clean",
     "jersey": "hardwood_classic",
     "shorts": "hardwood_classic",

@@ -3,7 +3,10 @@ import {
   AnimationClip,
   AnimationMixer,
   Bone,
+  BoxGeometry,
+  CapsuleGeometry,
   CircleGeometry,
+  CylinderGeometry,
   Group,
   LoopOnce,
   LoopRepeat,
@@ -11,10 +14,13 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   RingGeometry,
+  SphereGeometry,
+  TorusGeometry,
   Vector3,
 } from 'three/webgpu';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { EquippedLoadout } from '../core/profile';
 import skinsData from '../data/skins.json';
 import type { BodyType, PlayerSnapshot, Vec3 } from '../sim/types';
 
@@ -36,11 +42,24 @@ export function loadHeroAsset(url = './assets/hero_base.glb'): Promise<LoadedHer
   return cachedHeroPromise;
 }
 
-function getBodyDimensions(bodyType: BodyType): { height: number; widthScale: number } {
-  const b = (skinsData.bodyTypes as Record<BodyType, { heightMeters: number; widthScale: number }>)[
-    bodyType
-  ];
-  return { height: b?.heightMeters ?? 2.0, widthScale: b?.widthScale ?? 1.0 };
+function getBodyDimensions(bodyType: BodyType): {
+  height: number;
+  widthScale: number;
+  heightScale: number;
+  torsoScale: number;
+} {
+  const b = (
+    skinsData.bodyTypes as Record<
+      BodyType,
+      { heightMeters: number; widthScale: number; heightScale?: number; torsoScale?: number }
+    >
+  )[bodyType];
+  return {
+    height: b?.heightMeters ?? 2.0,
+    widthScale: b?.widthScale ?? 1.0,
+    heightScale: b?.heightScale ?? (b?.heightMeters ? b.heightMeters / 2.0 : 1.0),
+    torsoScale: b?.torsoScale ?? b?.widthScale ?? 1.0,
+  };
 }
 
 const ONE_SHOT_CLIPS = new Set([
@@ -67,8 +86,21 @@ export class HeroPlayerRig {
   private currentClipName = '';
 
   private readonly headBone: Bone | null = null;
+  private readonly forearmRightBone: Bone | null = null;
+  private readonly calfLeftBone: Bone | null = null;
+  private readonly handLeftBone: Bone | null = null;
+  private readonly handRightBone: Bone | null = null;
   private readonly gripLeftBone: Bone | null = null;
   private readonly gripRightBone: Bone | null = null;
+  private readonly hairGroup = new Group();
+  private readonly accessoryGroup = new Group();
+  private readonly sleeveRightGroup = new Group();
+  private readonly sleeveLeftLegGroup = new Group();
+  private readonly wristLeftGroup = new Group();
+  private readonly wristRightGroup = new Group();
+  private readonly uniformMats: MeshStandardMaterial[] = [];
+  private readonly shoeMats: MeshStandardMaterial[] = [];
+  private readonly team: 0 | 1;
   private readonly shadowMesh: Mesh;
   private readonly ringMesh: Mesh;
   private readonly fireRingMesh: Mesh;
@@ -80,10 +112,12 @@ export class HeroPlayerRig {
     slotId: number,
     team: 0 | 1,
     bodyType: BodyType,
-    control: PlayerSnapshot['control']
+    control: PlayerSnapshot['control'],
+    loadout?: Partial<EquippedLoadout>
   ) {
+    this.team = team;
     const dims = getBodyDimensions(bodyType);
-    const scaleH = dims.height / 2.0;
+    const scaleH = dims.heightScale;
     const scaleW = dims.widthScale;
 
     // Grounded contact shadow disc.
@@ -143,9 +177,7 @@ export class HeroPlayerRig {
     this.modelRoot.scale.set(scaleW, scaleH, scaleW);
     this.root.add(this.modelRoot);
 
-    let foundHead: Bone | null = null;
-    let foundGripL: Bone | null = null;
-    let foundGripR: Bone | null = null;
+    const bones: Record<string, Bone> = {};
 
     this.modelRoot.traverse((obj) => {
       if (obj instanceof Mesh) {
@@ -155,9 +187,12 @@ export class HeroPlayerRig {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           const cloned = mats.map((m) => {
             const copy = m.clone();
-            if (copy instanceof MeshStandardMaterial && copy.name.includes('Uniform') && team === 1) {
-              // Away kit: crimson tint preserving baked fabric folds & piping details.
-              copy.color.setHex(0xd94b5b);
+            if (copy instanceof MeshStandardMaterial) {
+              if (copy.name.includes('Uniform')) {
+                this.uniformMats.push(copy);
+              } else if (copy.name.includes('Shoe')) {
+                this.shoeMats.push(copy);
+              }
             }
             return copy;
           });
@@ -165,15 +200,28 @@ export class HeroPlayerRig {
         }
       }
       if (obj instanceof Bone) {
-        if (obj.name === 'head') foundHead = obj;
-        if (obj.name === 'ball_grip_l') foundGripL = obj;
-        if (obj.name === 'ball_grip_r') foundGripR = obj;
+        bones[obj.name] = obj;
       }
     });
 
-    this.headBone = foundHead;
-    this.gripLeftBone = foundGripL;
-    this.gripRightBone = foundGripR;
+    this.headBone = bones.head ?? null;
+    this.forearmRightBone = bones.forearm_r ?? null;
+    this.calfLeftBone = bones.calf_l ?? null;
+    this.handLeftBone = bones.hand_l ?? null;
+    this.handRightBone = bones.hand_r ?? null;
+    this.gripLeftBone = bones.ball_grip_l ?? null;
+    this.gripRightBone = bones.ball_grip_r ?? null;
+
+    if (this.headBone) {
+      this.headBone.add(this.hairGroup);
+      this.headBone.add(this.accessoryGroup);
+    }
+    this.forearmRightBone?.add(this.sleeveRightGroup);
+    this.calfLeftBone?.add(this.sleeveLeftLegGroup);
+    this.handLeftBone?.add(this.wristLeftGroup);
+    this.handRightBone?.add(this.wristRightGroup);
+
+    this.applyLoadout(bodyType, loadout);
 
     this.mixer = new AnimationMixer(this.modelRoot);
     for (const clip of asset.animations) {
@@ -189,6 +237,155 @@ export class HeroPlayerRig {
 
     this.playClip('idle', 0);
     this.root.name = `hero_player_${slotId}`;
+  }
+
+  private clearGroup(g: Group): void {
+    while (g.children.length > 0) {
+      const child = g.children[0];
+      g.remove(child);
+      child.traverse((obj) => {
+        if (obj instanceof Mesh) {
+          obj.geometry.dispose();
+          if (Array.isArray(obj.material)) {
+            for (const m of obj.material) m.dispose();
+          } else {
+            obj.material.dispose();
+          }
+        }
+      });
+    }
+  }
+
+  applyLoadout(bodyType: BodyType, loadout?: Partial<EquippedLoadout>): void {
+    const dims = getBodyDimensions(bodyType);
+    this.modelRoot.scale.set(dims.widthScale, dims.heightScale, dims.widthScale);
+
+    // 1. Uniform & Shoe Colorways (ensure team 1 always contrasts team 0 kit)
+    const homeWarmKit =
+      loadout?.jersey === 'rucker_crimson' || loadout?.jersey === 'sunset_gradient';
+    const jerseyId =
+      this.team === 0
+        ? (loadout?.jersey ?? skinsData.defaultLoadout.jersey)
+        : homeWarmKit
+          ? 'night_park_ink'
+          : 'rucker_crimson';
+    const jerseyDef =
+      skinsData.jersey.find((j) => j.id === jerseyId) ?? skinsData.jersey[0];
+    const shoeId = loadout?.shoes ?? skinsData.defaultLoadout.shoes;
+    const shoeDef = skinsData.shoes.find((s) => s.id === shoeId) ?? skinsData.shoes[0];
+
+    for (const mat of this.uniformMats) {
+      mat.color.set(jerseyDef.primary);
+    }
+    for (const mat of this.shoeMats) {
+      mat.color.set(shoeDef.base);
+    }
+
+    // 2. Hairstyles attached cleanly onto headBone (local +Y = Up, -X = Face front)
+    this.clearGroup(this.hairGroup);
+    const hairId = loadout?.hair ?? skinsData.defaultLoadout.hair;
+    const hairDef = skinsData.hair.find((h) => h.id === hairId) ?? skinsData.hair[0];
+    const hairMat = new MeshStandardMaterial({
+      color: hairDef.color,
+      roughness: 0.88,
+      metalness: 0.04,
+    });
+
+    if (hairDef.style === 'afro') {
+      const afro = new Mesh(new SphereGeometry(0.118, 12, 10), hairMat);
+      afro.position.set(0.012, 0.145, 0);
+      this.hairGroup.add(afro);
+    } else if (hairDef.style === 'hightop') {
+      const top = new Mesh(new CylinderGeometry(0.088, 0.082, 0.095, 10), hairMat);
+      top.position.set(0.008, 0.19, 0);
+      this.hairGroup.add(top);
+    } else if (hairDef.style === 'mohawk') {
+      for (let i = 0; i < 4; i += 1) {
+        const spike = new Mesh(new CapsuleGeometry(0.024, 0.045, 4, 6), hairMat);
+        spike.position.set(-0.02 + i * 0.038, 0.185 - i * 0.014, 0);
+        this.hairGroup.add(spike);
+      }
+    } else if (hairDef.style === 'locs') {
+      const bun = new Mesh(new SphereGeometry(0.06, 8, 8), hairMat);
+      bun.position.set(0.095, 0.14, 0);
+      this.hairGroup.add(bun);
+      for (let i = -2; i <= 2; i += 1) {
+        const loc = new Mesh(new CapsuleGeometry(0.015, 0.075, 4, 6), hairMat);
+        loc.position.set(0.095, 0.07, i * 0.026);
+        loc.rotation.z = -0.35;
+        this.hairGroup.add(loc);
+      }
+    } else if (hairDef.style === 'braids') {
+      for (let i = -2; i <= 2; i += 1) {
+        const row = new Mesh(new CapsuleGeometry(0.016, 0.11, 4, 6), hairMat);
+        row.position.set(0.03, 0.165, i * 0.028);
+        row.rotation.z = Math.PI * 0.45;
+        this.hairGroup.add(row);
+      }
+    } else if (hairDef.style === 'buzz') {
+      const cap = new Mesh(new SphereGeometry(0.096, 10, 8), hairMat);
+      cap.position.set(0.008, 0.12, 0);
+      cap.scale.set(1.0, 0.72, 0.96);
+      this.hairGroup.add(cap);
+    } else {
+      // Clean Taper Fade cap
+      const cap = new Mesh(new CylinderGeometry(0.088, 0.095, 0.045, 10), hairMat);
+      cap.position.set(0.01, 0.168, 0);
+      this.hairGroup.add(cap);
+    }
+
+    // 3. Accessories & Compression Sleeves
+    this.clearGroup(this.accessoryGroup);
+    this.clearGroup(this.sleeveRightGroup);
+    this.clearGroup(this.sleeveLeftLegGroup);
+    this.clearGroup(this.wristLeftGroup);
+    this.clearGroup(this.wristRightGroup);
+
+    const accId = loadout?.accessory ?? skinsData.defaultLoadout.accessory;
+    const accDef =
+      skinsData.accessory.find((a) => a.id === accId) ?? skinsData.accessory[0];
+    const accColor = accDef.color ?? '#f8fafc';
+
+    if (accId === 'headband') {
+      const band = new Mesh(
+        new TorusGeometry(0.098, 0.016, 8, 18),
+        new MeshStandardMaterial({ color: accColor, roughness: 0.75 })
+      );
+      band.rotation.x = Math.PI * 0.5;
+      band.position.set(0.005, 0.145, 0);
+      this.accessoryGroup.add(band);
+    } else if (accId === 'tinted_shades') {
+      const lensMat = new MeshStandardMaterial({
+        color: accColor,
+        roughness: 0.15,
+        metalness: 0.75,
+      });
+      const visor = new Mesh(new BoxGeometry(0.025, 0.036, 0.145), lensMat);
+      visor.position.set(-0.092, 0.118, 0);
+      this.accessoryGroup.add(visor);
+    } else if (accId === 'arm_sleeve_r') {
+      const sleeve = new Mesh(
+        new CylinderGeometry(0.056, 0.044, 0.25, 12),
+        new MeshStandardMaterial({ color: accColor, roughness: 0.72 })
+      );
+      sleeve.position.set(0, 0.14, 0);
+      this.sleeveRightGroup.add(sleeve);
+    } else if (accId === 'leg_sleeve_l') {
+      const leg = new Mesh(
+        new CylinderGeometry(0.068, 0.052, 0.34, 12),
+        new MeshStandardMaterial({ color: accColor, roughness: 0.72 })
+      );
+      leg.position.set(0, 0.18, 0);
+      this.sleeveLeftLegGroup.add(leg);
+    } else if (accId === 'wristbands') {
+      const wbMat = new MeshStandardMaterial({ color: accColor, roughness: 0.75 });
+      const wbL = new Mesh(new CylinderGeometry(0.044, 0.044, 0.06, 10), wbMat);
+      const wbR = new Mesh(new CylinderGeometry(0.044, 0.044, 0.06, 10), wbMat.clone());
+      wbL.position.set(0, 0.015, 0);
+      wbR.position.set(0, 0.015, 0);
+      this.wristLeftGroup.add(wbL);
+      this.wristRightGroup.add(wbR);
+    }
   }
 
   private selectClipName(curr: PlayerSnapshot): string {

@@ -237,6 +237,125 @@ body,
   width: min(680px, 100%);
 }
 
+.locker-shell {
+  position: fixed;
+  top: 24px;
+  left: 24px;
+  bottom: 24px;
+  width: min(440px, 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.locker-top-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.coin-pill {
+  padding: 6px 11px;
+  border-radius: 3px;
+  background: rgba(212, 162, 76, 0.16);
+  border: 1px solid rgba(212, 162, 76, 0.45);
+  color: var(--brass);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.locker-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.locker-tabs .chip {
+  padding: 6px 9px;
+  font-size: 13px;
+}
+
+.locker-grid {
+  flex: 1;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.locker-item {
+  appearance: none;
+  text-align: left;
+  padding: 10px;
+  border-radius: 3px;
+  background: var(--panel-elev);
+  border: 1px solid var(--hairline);
+  color: var(--chalk);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.locker-item.is-equipped {
+  border-color: var(--orange);
+  background: rgba(224, 83, 31, 0.16);
+}
+
+.locker-swatch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.locker-swatch {
+  width: 24px;
+  height: 12px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.locker-item-name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.locker-item-meta {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.locker-save-row {
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+}
+
+.coin-earned-pill {
+  display: inline-block;
+  margin-bottom: 12px;
+  padding: 5px 10px;
+  border-radius: 3px;
+  background: rgba(212, 162, 76, 0.18);
+  border: 1px solid rgba(212, 162, 76, 0.45);
+  color: var(--brass);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
 .modal-header {
   display: flex;
   align-items: flex-start;

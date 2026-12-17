@@ -1,6 +1,7 @@
 import './styles.css';
 import courtsData from './data/courts.json';
 import tuningData from './data/tuning.json';
+import { PlayerProfileStore } from './core/profile';
 import { AudioEngine } from './audio/AudioEngine';
 import { FixedStepLoop, type LoopMetrics } from './core/loop';
 import { SeededRng } from './core/rng';
@@ -52,6 +53,7 @@ async function bootstrap(): Promise<void> {
   }
 
   const settingsStore = new SettingsStore();
+  const profileStore = new PlayerProfileStore();
   const tuning = structuredClone(tuningData) as TuningConfig;
   const defaultCourt =
     courtsData.courts.find((c) => c.id === courtsData.defaultCourtId) ?? courtsData.courts[0];
@@ -125,6 +127,7 @@ async function bootstrap(): Promise<void> {
     cameraPresets,
     initialCameraPreset: initialCamera,
   });
+  renderer.setPlayerLoadout(profileStore.get().loadout);
 
   const audio = new AudioEngine();
   const applySettings = () => {
@@ -162,6 +165,7 @@ async function bootstrap(): Promise<void> {
     paused = false;
     cpuBrain.reset();
     renderer.clearPlayers();
+    renderer.setLockerMode(false);
 
     const courtDef = courtsData.courts.find((c) => c.id === setup.courtId) ?? defaultCourt;
     renderer.setCourtPalette(courtDef.palette as CourtPalette, courtDef.id);
@@ -179,7 +183,9 @@ async function bootstrap(): Promise<void> {
   const returnHome = () => {
     paused = false;
     renderer.clearPlayers();
+    renderer.setLockerMode(false);
     renderer.setFollowPlayers(false);
+    renderer.setCameraPreset(settingsStore.get().cameraPreset, true);
     activeConfig = buildIdleConfig();
     sim = new Simulation(activeConfig, tuning, physics);
     prevSnapshot = sim.getSnapshot();
@@ -188,7 +194,39 @@ async function bootstrap(): Promise<void> {
     menu.setScreen('home');
   };
 
-  menu = new MenuSystem(document.body, settingsStore, {
+  const openLockerShowcase = () => {
+    paused = false;
+    renderer.clearPlayers();
+    const prof = profileStore.get();
+    const nightPark = courtsData.courts.find((c) => c.id === 'night_park') ?? defaultCourt;
+    renderer.setCourtPalette(nightPark.palette as CourtPalette, 'night_park');
+    renderer.setPlayerLoadout(prof.loadout);
+    renderer.setFollowPlayers(true);
+    renderer.setLockerMode(true);
+    activeConfig = {
+      seed: 99,
+      mode: 'practice',
+      courtId: 'night_park',
+      rulesetId: 'street',
+      courtGeometry,
+      slots: [
+        {
+          slotId: 0,
+          team: 0,
+          control: 'cpu',
+          bodyType: prof.loadout.bodyType,
+          archetype: 'playmaker',
+        },
+      ],
+    };
+    sim = new Simulation(activeConfig, tuning, physics);
+    prevSnapshot = sim.getSnapshot();
+    currSnapshot = sim.getSnapshot();
+    paused = true; // Keep showcase character posed cleanly on hardwood during Locker browsing
+    hud.setVisible(false);
+  };
+
+  menu = new MenuSystem(document.body, settingsStore, profileStore, {
     onStartMatch: (setup) => startMatch(setup),
     onResume: () => {
       paused = false;
@@ -199,6 +237,14 @@ async function bootstrap(): Promise<void> {
       if (activeSetup) startMatch(activeSetup);
     },
     onReturnHome: returnHome,
+    onOpenLocker: openLockerShowcase,
+    onCloseLocker: returnHome,
+    onLoadoutChanged: (loadout) => {
+      renderer.setPlayerLoadout(loadout);
+      if (menu.getScreen() === 'locker') {
+        openLockerShowcase();
+      }
+    },
     onSettingsChanged: () => {
       applySettings();
       setCameraPreset(settingsStore.get().cameraPreset, false);
@@ -323,8 +369,11 @@ async function bootstrap(): Promise<void> {
       input.endFrame();
 
       if (currSnapshot.phase === 'finished' && menu.getScreen() === 'playing') {
+        const won = currSnapshot.winnerTeam === 0;
+        const p0Pts = currSnapshot.players.find((p) => p.slotId === 0)?.stats.points ?? 0;
+        const coins = profileStore.awardMatchCoins(won, p0Pts);
         hud.setVisible(false);
-        menu.setScreen('results', currSnapshot);
+        menu.setScreen('results', currSnapshot, coins);
       }
     },
     onRender: (alpha, frameDeltaMs) => {

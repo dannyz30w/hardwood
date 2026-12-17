@@ -1,6 +1,8 @@
 import archetypesData from '../data/archetypes.json';
 import courtsData from '../data/courts.json';
 import rulesetsData from '../data/rulesets.json';
+import skinsData from '../data/skins.json';
+import type { CosmeticCategory, EquippedLoadout, PlayerProfileStore } from '../core/profile';
 import type { CameraPresetId, SettingsStore } from '../core/settings';
 import type {
   ArchetypeId,
@@ -11,7 +13,15 @@ import type {
   MatchSnapshot,
 } from '../sim/types';
 
-export type ScreenId = 'home' | 'setup' | 'playing' | 'paused' | 'results' | 'settings' | 'howto';
+export type ScreenId =
+  | 'home'
+  | 'setup'
+  | 'locker'
+  | 'playing'
+  | 'paused'
+  | 'results'
+  | 'settings'
+  | 'howto';
 
 export interface SlotSetup {
   control: ControlType;
@@ -40,6 +50,9 @@ export interface MenuCallbacks {
   onResume: () => void;
   onRestart: () => void;
   onReturnHome: () => void;
+  onOpenLocker: () => void;
+  onCloseLocker: () => void;
+  onLoadoutChanged: (loadout: EquippedLoadout) => void;
   onSettingsChanged: () => void;
   onUiClick: () => void;
 }
@@ -55,10 +68,14 @@ const RULESETS = Object.values(rulesetsData.rulesets);
 export class MenuSystem {
   private readonly root: HTMLDivElement;
   private readonly settings: SettingsStore;
+  private readonly profile: PlayerProfileStore;
   private readonly callbacks: MenuCallbacks;
 
   private screen: ScreenId = 'home';
   private returnScreenFromModal: ScreenId = 'home';
+  private lockerTab: 'bodyType' | CosmeticCategory = 'jersey';
+  private lockerNotice = '';
+  private lastCoinsEarned = 0;
   private showMoreOptions = false;
   private setup: MatchSetupState = {
     mode: '1v1',
@@ -85,9 +102,16 @@ export class MenuSystem {
   };
   private lastResultSnapshot: MatchSnapshot | null = null;
 
-  constructor(container: HTMLElement, settings: SettingsStore, callbacks: MenuCallbacks) {
+  constructor(
+    container: HTMLElement,
+    settings: SettingsStore,
+    profile: PlayerProfileStore,
+    callbacks: MenuCallbacks
+  ) {
     this.settings = settings;
+    this.profile = profile;
     this.callbacks = callbacks;
+    this.setup.p0BodyType = profile.get().loadout.bodyType;
     this.root = document.createElement('div');
     this.root.className = 'ui-overlay-root';
     container.appendChild(this.root);
@@ -102,10 +126,11 @@ export class MenuSystem {
     return { ...this.setup };
   }
 
-  setScreen(screen: ScreenId, resultSnapshot?: MatchSnapshot): void {
+  setScreen(screen: ScreenId, resultSnapshot?: MatchSnapshot, coinsEarned = 0): void {
     this.screen = screen;
     if (resultSnapshot) {
       this.lastResultSnapshot = resultSnapshot;
+      this.lastCoinsEarned = coinsEarned;
     }
     this.render();
   }
@@ -127,6 +152,8 @@ export class MenuSystem {
       this.renderHome();
     } else if (this.screen === 'setup') {
       this.renderSetup();
+    } else if (this.screen === 'locker') {
+      this.renderLocker();
     } else if (this.screen === 'paused') {
       this.renderPause();
     } else if (this.screen === 'results') {
@@ -152,6 +179,10 @@ export class MenuSystem {
               <span>PLAY</span>
               <span class="hint">Enter</span>
             </button>
+            <button type="button" class="menu-btn" data-action="locker" data-testid="btn-home-locker">
+              <span>CUSTOMIZE</span>
+              <span class="hint">${this.profile.get().coins} HW</span>
+            </button>
             <button type="button" class="menu-btn" data-action="shotlab" data-testid="btn-home-shotlab">
               <span>SHOT LAB</span>
             </button>
@@ -171,6 +202,12 @@ export class MenuSystem {
     this.root.querySelector('[data-action="play"]')?.addEventListener('click', () => {
       this.callbacks.onUiClick();
       this.setScreen('setup');
+    });
+    this.root.querySelector('[data-action="locker"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.lockerNotice = '';
+      this.callbacks.onOpenLocker();
+      this.setScreen('locker');
     });
     this.root.querySelector('[data-action="shotlab"]')?.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -507,6 +544,7 @@ export class MenuSystem {
       <div class="glass-modal results-modal" data-testid="screen-results">
         <div class="modal-kicker">FINAL</div>
         <h2>${winner === 0 ? 'HOME VICTORY' : 'AWAY VICTORY'} — ${s0} : ${s1}</h2>
+        ${this.lastCoinsEarned > 0 ? `<div class="coin-earned-pill">+${this.lastCoinsEarned} HW COINS EARNED</div>` : ''}
         <table class="box-score">
           <thead>
             <tr><th>PLAYER</th><th>PTS</th><th>FG</th><th>3PT</th><th>AST</th><th>STL</th><th>BLK</th><th>REB</th></tr>
@@ -639,6 +677,172 @@ export class MenuSystem {
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => {
       this.callbacks.onUiClick();
       this.setScreen(this.returnScreenFromModal);
+    });
+  }
+
+  private renderLocker(): void {
+    const prof = this.profile.get();
+    const tabs: Array<{ id: 'bodyType' | CosmeticCategory; label: string }> = [
+      { id: 'bodyType', label: 'Build' },
+      { id: 'hair', label: 'Hair' },
+      { id: 'jersey', label: 'Jersey' },
+      { id: 'shoes', label: 'Shoes' },
+      { id: 'accessory', label: 'Gear' },
+      { id: 'ball', label: 'Ball' },
+      { id: 'celebration', label: 'Celeb' },
+    ];
+
+    let itemsHtml = '';
+    if (this.lockerTab === 'bodyType') {
+      const bodies = Object.values(skinsData.bodyTypes);
+      itemsHtml = bodies
+        .map((b) => {
+          const equipped = prof.loadout.bodyType === b.id;
+          return `
+            <button type="button" class="locker-item ${equipped ? 'is-equipped' : ''}" data-locker-id="${b.id}" data-price="0" data-testid="locker-item-${b.id}">
+              <div class="locker-swatch-row">
+                <span class="locker-item-name">${b.label}</span>
+                <span class="locker-item-meta">${b.heightMeters.toFixed(2)}m</span>
+              </div>
+              <span class="locker-item-meta">${equipped ? 'EQUIPPED' : 'SELECT BUILD'}</span>
+            </button>
+          `;
+        })
+        .join('');
+    } else {
+      const list = skinsData[this.lockerTab] as Array<{
+        id: string;
+        name: string;
+        price: number;
+        color?: string;
+        primary?: string;
+        secondary?: string;
+        base?: string;
+        sole?: string;
+      }>;
+      const currentEquipped = prof.loadout[this.lockerTab];
+      itemsHtml = list
+        .map((item) => {
+          const unlocked = this.profile.isUnlocked(item.id);
+          const equipped = currentEquipped === item.id;
+          const swatchA = item.primary ?? item.base ?? item.color ?? '#e0531f';
+          const swatchB = item.secondary ?? item.sole ?? item.color ?? '#1e293b';
+          const metaText = equipped
+            ? 'EQUIPPED'
+            : unlocked
+              ? 'OWNED • EQUIP'
+              : `${item.price} HW`;
+          return `
+            <button type="button" class="locker-item ${equipped ? 'is-equipped' : ''}" data-locker-id="${item.id}" data-price="${item.price}" data-testid="locker-item-${item.id}">
+              <div class="locker-swatch-row">
+                <span class="locker-swatch" style="background:${swatchA}"></span>
+                <span class="locker-swatch" style="background:${swatchB}"></span>
+              </div>
+              <span class="locker-item-name">${item.name}</span>
+              <span class="locker-item-meta">${metaText}</span>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    this.root.innerHTML = `
+      <div class="glass-modal locker-shell" data-testid="screen-locker">
+        <div class="modal-header">
+          <div>
+            <div class="modal-kicker">PLAYER LOCKER</div>
+            <h2>CUSTOMIZE</h2>
+          </div>
+          <button type="button" class="icon-close" data-action="close-locker" data-testid="btn-locker-back">Done</button>
+        </div>
+
+        <div class="locker-top-meta">
+          <div class="coin-pill" data-testid="locker-coins">${prof.coins} HW COINS</div>
+          <span class="locker-item-meta">Record: ${prof.wins}W - ${prof.losses}L</span>
+        </div>
+
+        <div class="locker-tabs">
+          ${tabs
+            .map(
+              (t) =>
+                `<button type="button" class="chip ${this.lockerTab === t.id ? 'is-active' : ''}" data-locker-tab="${t.id}" data-testid="locker-tab-${t.id}">${t.label}</button>`
+            )
+            .join('')}
+        </div>
+
+        <div class="locker-grid">${itemsHtml}</div>
+
+        ${this.lockerNotice ? `<div class="locker-item-meta">${this.lockerNotice}</div>` : ''}
+
+        <div class="locker-save-row">
+          <button type="button" class="icon-close" data-action="export-save" data-testid="btn-export-save">Copy Save Code</button>
+          <button type="button" class="icon-close" data-action="import-save" data-testid="btn-import-save">Import Save Code</button>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('[data-action="close-locker"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onCloseLocker();
+      this.setScreen('home');
+    });
+
+    for (const tabBtn of this.root.querySelectorAll<HTMLButtonElement>('[data-locker-tab]')) {
+      tabBtn.addEventListener('click', () => {
+        this.callbacks.onUiClick();
+        this.lockerTab = tabBtn.dataset.lockerTab as 'bodyType' | CosmeticCategory;
+        this.lockerNotice = '';
+        this.render();
+      });
+    }
+
+    for (const itemBtn of this.root.querySelectorAll<HTMLButtonElement>('[data-locker-id]')) {
+      itemBtn.addEventListener('click', () => {
+        this.callbacks.onUiClick();
+        const id = itemBtn.dataset.lockerId!;
+        const price = Number(itemBtn.dataset.price ?? 0);
+
+        if (this.lockerTab === 'bodyType') {
+          this.profile.equip('bodyType', id);
+          this.setup.p0BodyType = this.profile.get().loadout.bodyType;
+          this.lockerNotice = `Body build set to ${id.toUpperCase()}.`;
+        } else {
+          if (!this.profile.isUnlocked(id)) {
+            if (!this.profile.unlockItem(id, price)) {
+              this.lockerNotice = `Need ${price} HW coins (earn more in matches!).`;
+              this.render();
+              return;
+            }
+          }
+          this.profile.equip(this.lockerTab, id);
+          this.lockerNotice = `Equipped ${id.replace(/_/g, ' ')}.`;
+        }
+        this.callbacks.onLoadoutChanged({ ...this.profile.get().loadout });
+        this.render();
+      });
+    }
+
+    this.root.querySelector('[data-action="export-save"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      const code = this.profile.exportCode();
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(code);
+      }
+      this.lockerNotice = `Save code copied (${code.slice(0, 18)}...).`;
+      this.render();
+    });
+
+    this.root.querySelector('[data-action="import-save"]')?.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      const code = typeof prompt === 'function' ? prompt('Paste HARDWOOD save code (HW1:...):') : null;
+      if (code && this.profile.importCode(code)) {
+        this.setup.p0BodyType = this.profile.get().loadout.bodyType;
+        this.callbacks.onLoadoutChanged({ ...this.profile.get().loadout });
+        this.lockerNotice = 'Save profile imported cleanly!';
+      } else if (code) {
+        this.lockerNotice = 'Invalid save code.';
+      }
+      this.render();
     });
   }
 

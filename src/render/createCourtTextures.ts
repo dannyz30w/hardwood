@@ -1,4 +1,5 @@
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three/webgpu';
+import skinsData from '../data/skins.json';
 import { getBackboardFrontZ, getFreeThrowLineZ, getHalfCourtLineZ } from '../sim/court';
 import type { CourtGeometryConfig } from '../sim/types';
 
@@ -246,24 +247,45 @@ export function createCourtTextures(geom: CourtGeometryConfig, palette: CourtPal
   roughnessMap.magFilter = LinearFilter;
   roughnessMap.anisotropy = 8;
 
-  // 4. Basketball leather & black channel seams texture.
+  const ballColorMap = createBallTexture('pro_orange');
+
+  return { colorMap, roughnessMap, ballColorMap };
+}
+
+export function createBallTexture(ballSkinId = 'pro_orange'): CanvasTexture {
+  const skin =
+    skinsData.ball.find((b) => b.id === ballSkinId) ?? skinsData.ball[0];
   const ballCanvas = document.createElement('canvas');
   ballCanvas.width = 512;
   ballCanvas.height = 256;
   const bCtx = ballCanvas.getContext('2d')!;
-  bCtx.fillStyle = '#d95f18';
+  bCtx.fillStyle = skin.base;
   bCtx.fillRect(0, 0, 512, 256);
 
-  // Subtle leather pebble dots.
-  bCtx.fillStyle = 'rgba(90, 32, 6, 0.25)';
+  if (ballSkinId === 'sunset_wave') {
+    const grad = bCtx.createLinearGradient(0, 0, 512, 256);
+    grad.addColorStop(0, '#0ea5e9');
+    grad.addColorStop(0.5, '#ec4899');
+    grad.addColorStop(1, '#f59e0b');
+    bCtx.fillStyle = grad;
+    bCtx.fillRect(0, 0, 512, 256);
+  } else if (ballSkinId === 'hardwood_gold') {
+    const grad = bCtx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#ca8a04');
+    grad.addColorStop(0.5, '#facc15');
+    grad.addColorStop(1, '#a16207');
+    bCtx.fillStyle = grad;
+    bCtx.fillRect(0, 0, 512, 256);
+  }
+
+  bCtx.fillStyle = 'rgba(20, 14, 10, 0.22)';
   for (let y = 2; y < 256; y += 6) {
     for (let x = 2; x < 512; x += 6) {
       bCtx.fillRect(x + ((y / 6) % 2) * 3, y, 2, 2);
     }
   }
 
-  // Channel seams.
-  bCtx.strokeStyle = '#191410';
+  bCtx.strokeStyle = skin.seam;
   bCtx.lineWidth = 6;
   bCtx.beginPath();
   bCtx.moveTo(0, 128);
@@ -281,10 +303,9 @@ export function createCourtTextures(geom: CourtGeometryConfig, palette: CourtPal
   bCtx.bezierCurveTo(128, 240, 384, 240, 512, 200);
   bCtx.stroke();
 
-  const ballColorMap = new CanvasTexture(ballCanvas);
-  ballColorMap.colorSpace = SRGBColorSpace;
-  ballColorMap.wrapS = RepeatWrapping;
-  ballColorMap.wrapT = RepeatWrapping;
-
-  return { colorMap, roughnessMap, ballColorMap };
+  const tex = new CanvasTexture(ballCanvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.wrapS = RepeatWrapping;
+  tex.wrapT = RepeatWrapping;
+  return tex;
 }
